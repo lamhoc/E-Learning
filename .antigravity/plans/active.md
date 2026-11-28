@@ -923,6 +923,6 @@
   - [x] Đăng ký & kích hoạt Windows Scheduled Task `AutoBankELearningServer` (`AtStartup`, `SYSTEM`), kiểm thử thực tế `https://desktop-bbe9lgh.tail3de3b4.ts.net` (`TASK_STATE=Running`, `GET /login` 200, `POST /api/auth/login` 200 + `autobank_session` cookie).
   - [x] Tạo Local Commit an toàn (không tự ý push) và ghi nhận mã commit hash.
 
-- [x] **Phase 83**: Khắc phục lỗi dịch vụ `iphlpsvc` bị Windows tắt sau khi reboot khiến `Tailscale` không tự bật:
+- [x] **Phase 83 (Commit `5dcf56a`)**: Khắc phục lỗi dịch vụ `iphlpsvc` bị Windows tắt sau khi reboot khiến `Tailscale` không tự bật:
   - [x] Nâng cấp `scripts/start-background-service.ps1` tự động bật lại `iphlpsvc` + `Tailscale` + `tailscale funnel --bg 3000` ngay khi khởi động và kiểm tra phục hồi định kỳ mỗi 30 giây.
   - [x] Tạo `scripts/restart-public.ps1` (tự xin quyền UAC Administrator) và trỏ `start-deploy.bat` vào đó để khôi phục 1-click.
