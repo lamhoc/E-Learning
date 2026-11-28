@@ -13,6 +13,34 @@ function Write-Log([string]$msg) {
   Add-Content -Path $ServiceLog -Value "[$ts] $msg" -Encoding UTF8
 }
 
+function Ensure-TailscaleFunnel([int]$TargetPort) {
+  $tsBin = "C:\Program Files\Tailscale\tailscale.exe"
+  if (-not (Test-Path $tsBin)) { return }
+
+  # Luon bat lai iphlpsvc truoc (nhieu cong cu toi uu Windows tu tat service nay khi khoi dong)
+  $iphlp = Get-Service -Name "iphlpsvc" -ErrorAction SilentlyContinue
+  if ($iphlp -and $iphlp.Status -ne "Running") {
+    Write-Log "Phat hien iphlpsvc dang tat -> dang bat lai Automatic & Start..."
+    Set-Service -Name "iphlpsvc" -StartupType Automatic -ErrorAction SilentlyContinue
+    Start-Service -Name "iphlpsvc" -ErrorAction SilentlyContinue
+    Start-Sleep -Seconds 2
+  }
+
+  $tsSvc = Get-Service -Name "Tailscale" -ErrorAction SilentlyContinue
+  if ($tsSvc -and $tsSvc.Status -ne "Running") {
+    Write-Log "Phat hien Tailscale dang tat -> dang khoi dong service Tailscale..."
+    Set-Service -Name "Tailscale" -StartupType Automatic -ErrorAction SilentlyContinue
+    Start-Service -Name "Tailscale" -ErrorAction SilentlyContinue
+    Start-Sleep -Seconds 4
+  }
+
+  $funnelStatus = & $tsBin funnel status 2>&1 | Out-String
+  if ($funnelStatus -notmatch "127\.0\.0\.1:$TargetPort") {
+    & $tsBin funnel --bg $TargetPort 2>&1 | Out-Null
+    Write-Log "Da kich hoat lai Tailscale Funnel tren cong $TargetPort."
+  }
+}
+
 Write-Log "=== Khoi dong dich vu nen E-Learning LHU (Port $Port) ==="
 
 # 1. Dam bao SQL Server 2019 dang chay
@@ -23,17 +51,8 @@ if ($sqlSvc -and $sqlSvc.Status -ne "Running") {
   Start-Sleep -Seconds 3
 }
 
-# 2. Dam bao Tailscale Funnel dang tro cong 3000
-$tsBin = "C:\Program Files\Tailscale\tailscale.exe"
-if (Test-Path $tsBin) {
-  $tsSvc = Get-Service -Name "Tailscale" -ErrorAction SilentlyContinue
-  if ($tsSvc -and $tsSvc.Status -ne "Running") {
-    Start-Service -Name "Tailscale" -ErrorAction SilentlyContinue
-    Start-Sleep -Seconds 3
-  }
-  & $tsBin funnel --bg $Port 2>&1 | Out-Null
-  Write-Log "Da xac nhan Tailscale Funnel tren cong $Port."
-}
+# 2. Dam bao iphlpsvc + Tailscale + Funnel dang chay
+Ensure-TailscaleFunnel -TargetPort $Port
 
 # 3. Xac dinh duong dan node.exe & next binary tuyet doi (an toan khi chay duoi quyen SYSTEM)
 $NodeExe = @(
@@ -48,12 +67,11 @@ if (-not $NodeExe -or -not (Test-Path $NextBin)) {
   exit 1
 }
 
-# 4. Vong lap giam sat: chay Next.js Production tren 127.0.0.1:3000 va tu dong khoi dong lai neu crash
+# 4. Vong lap giam sat: chay Next.js Production + kiem tra dinh ky Tailscale moi 30s
 $OutLog = Join-Path $LogDir "next-service.out.log"
 $ErrLog = Join-Path $LogDir "next-service.err.log"
 
 while ($true) {
-  # Don tien trinh cu chiem cong (neu co)
   $existing = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue
   foreach ($c in $existing) {
     if ($c.OwningProcess -ne $PID) {
@@ -71,7 +89,12 @@ while ($true) {
     -WindowStyle Hidden `
     -PassThru
 
-  $proc.WaitForExit()
+  # Trong luc Next.js dang chay, kiem tra moi 30s de tu dong bat lai iphlpsvc/Tailscale neu bi Windows tat sau logon
+  while (-not $proc.HasExited) {
+    Start-Sleep -Seconds 30
+    Ensure-TailscaleFunnel -TargetPort $Port
+  }
+
   Write-Log "Canh bao: Next.js thoat voi ma $($proc.ExitCode). Tu dong khoi dong lai sau 5 giay..."
   Start-Sleep -Seconds 5
 }
