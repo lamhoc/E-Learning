@@ -390,7 +390,7 @@ export function StudentResultsClient({ examResults, assignmentResults }: Props) 
                         </div>
 
                         {item.feedback && (
-                          <p className="mt-3 text-xs text-slate-600 dark:text-slate-300 line-clamp-2">
+                          <p className="mt-3 text-xs leading-relaxed text-slate-600 dark:text-slate-300 line-clamp-2">
                             <strong>Nhận xét:</strong> {item.feedback}
                           </p>
                         )}
@@ -528,7 +528,7 @@ export function StudentResultsClient({ examResults, assignmentResults }: Props) 
                       </div>
 
                       {sub.feedback && (
-                        <p className="mt-3 text-xs text-slate-600 dark:text-slate-300 line-clamp-2">
+                        <p className="mt-3 text-xs leading-relaxed text-slate-600 dark:text-slate-300 line-clamp-2">
                           <strong>Lời phê:</strong> {sub.feedback}
                         </p>
                       )}

@@ -22,10 +22,10 @@ export function InvitationForm() {
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="text-base">Mời giảng viên</CardTitle>
-        <CardDescription>Link gắn với email, hết hạn sau 24 giờ và tự vô hiệu hóa khi được dùng.</CardDescription>
+    <Card className="h-full border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111C2D] shadow-xs">
+      <CardHeader className="border-b border-slate-100 dark:border-slate-800/80 pb-3.5">
+        <CardTitle className="text-base font-bold text-slate-900 dark:text-white">Mời giảng viên</CardTitle>
+        <CardDescription className="text-xs mt-0.5 text-slate-500 dark:text-slate-400">Link gắn với email, hết hạn sau 24 giờ và tự vô hiệu hóa khi được dùng.</CardDescription>
       </CardHeader>
       <CardContent>
         <form action={formAction} className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
@@ -40,7 +40,7 @@ export function InvitationForm() {
         </form>
 
         {state.message && (
-          <p role={state.status === 'error' ? 'alert' : 'status'} className={`mt-4 rounded-md border px-3 py-2.5 text-sm ${state.status === 'error' ? 'border-destructive/25 bg-destructive/5 text-destructive' : 'border-emerald-200 bg-emerald-50 text-emerald-900'}`}>
+          <p role={state.status === 'error' ? 'alert' : 'status'} className={`mt-4 rounded-md border px-3 py-2.5 text-sm ${state.status === 'error' ? 'border-destructive/25 bg-destructive/5 text-destructive' : 'border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200'}`}>
             {state.message}
           </p>
         )}

@@ -946,3 +946,11 @@
   - [x] Tạo bộ script chạy ngầm tự khởi động lại khi crash (`scripts/start-background-service.ps1`, `scripts/install-autostart.ps1`, `scripts/uninstall-autostart.ps1`), npm scripts `autostart:install` / `autostart:uninstall`, cập nhật `DEPLOY.md`.
   - [x] Đăng ký & kích hoạt Windows Scheduled Task `AutoBankELearningServer` (`AtStartup`, `SYSTEM`), kiểm thử thực tế `https://desktop-bbe9lgh.tail3de3b4.ts.net` (`TASK_STATE=Running`, `GET /login` 200, `POST /api/auth/login` 200 + `autobank_session` cookie).
   - [x] Tạo Local Commit an toàn (không tự ý push) và ghi nhận mã commit hash.
+
+- [x] **Phase 84**: Đồng bộ giao diện Admin "Giảng viên & Phân môn" theo chuẩn "Tài khoản Sinh viên" & sửa lỗi cắt chữ tại "Khu vực học tập" (`/student/dashboard`):
+  - [x] **Mục tiêu 1 (`/admin/teacher-access`)**: Header + 4 thẻ KPI lớn (Tổng GV / Đang hoạt động / Chờ duyệt hồ sơ / Đang bị khóa); 3 tab (Tài khoản Giảng viên mặc định, Phân công môn học, Duyệt hồ sơ & Mã mời); bảng tài khoản có Avatar, Email, Môn phụ trách, Ngày tạo, Trạng thái, nút Phân môn + Khóa/Mở khóa (Server Action `toggleTeacherStatus` + `revalidatePath`); tab Phân công có tìm kiếm GV/môn; 2 thẻ Mời GV / Mã mời gần đây cao bằng nhau.
+    + File: `lib/admin-teachers.ts` (mới), `app/admin/teacher-access/actions.ts`, `app/admin/teacher-access/teacher-access-client.tsx` (mới), `teacher-subject-manager.tsx`, `invitation-form.tsx`, `page.tsx`.
+    + Acceptance: giữ nguyên Duyệt/Từ chối hồ sơ, Mời GV, Gán/Gỡ môn, Giao lớp; Light/Dark + Responsive.
+  - [x] **Mục tiêu 2 (`/student/dashboard`)**: Gỡ nguyên nhân cắt nửa dòng ở 5 thẻ KHU VỰC HỌC TẬP: mô tả rút gọn ≤ 2 dòng, `text-sm leading-relaxed line-clamp-2` (không có max-h); tiêu đề 1 dòng cùng chiều cao; chân thẻ `mt-auto` thẳng hàng; lưới `items-stretch`, `p-4 xl:p-5`.
+  - [x] **Mục tiêu 3**: Quét `line-clamp-*` kết hợp `max-h`/`h-*` cứng toàn web (`/student`, `/teacher`, `/admin`); bổ sung `leading-relaxed` ở các thẻ clamp có line-height chặt.
+  - [x] **Mục tiêu 4 (Nghiệm thu)**: `npx tsc --noEmit` + `npm run build` 0 lỗi; local commit, TUYỆT ĐỐI không `git push`; cập nhật commit hash cạnh Phase 84.

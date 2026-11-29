@@ -161,7 +161,7 @@ function MetricCard({
           <p className={`text-3xl font-bold tabular-nums tracking-tight ${styles[tone].value}`}>
             {value}
           </p>
-          <p className="mt-1 text-xs text-slate-600 dark:text-slate-300 line-clamp-2">{detail}</p>
+          <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-300 line-clamp-2">{detail}</p>
         </div>
       </CardContent>
     </Card>
@@ -261,111 +261,83 @@ async function StudentDashboardDataContent() {
         <p className="text-xs font-semibold uppercase tracking-widest text-slate-400">
           Khu vực học tập
         </p>
-        <div className="grid gap-3 sm:gap-4 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 items-stretch w-full min-w-0">
-          <Link
-            href="/student/classes"
-            className="group flex flex-col justify-between h-full rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111C2D] p-5 transition-all duration-200 hover:-translate-y-1 hover:border-[#154C99]/50 hover:shadow-md"
-          >
-            <div>
-              <span className="grid size-11 place-items-center rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 transition-colors group-hover:bg-emerald-600 group-hover:text-white">
-                <BookOpen className="size-5" />
-              </span>
-              <h3 className="mt-4 font-bold text-slate-900 dark:text-white group-hover:text-primary dark:group-hover:text-[#60A5FA] min-h-[1.5rem]">
-                Lớp học của tôi
-              </h3>
-              <p className="mt-1 text-xs text-slate-600 dark:text-slate-300 line-clamp-2 min-h-[2.5rem]">
-                Xem toàn bộ các lớp bạn đang theo học, thông tin giảng viên và năm học.
-              </p>
-            </div>
-            <div className="mt-auto pt-4 flex items-center justify-between border-t border-slate-100 dark:border-slate-800/80 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
-              <span>{data.classes.length} lớp học</span>
-              <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-1" />
-            </div>
-          </Link>
-
-          <Link
-            href="/student/materials"
-            className="group flex flex-col justify-between h-full rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111C2D] p-5 transition-all duration-200 hover:-translate-y-1 hover:border-[#154C99]/50 hover:shadow-md"
-          >
-            <div>
-              <span className="grid size-11 place-items-center rounded-xl bg-sky-500/15 text-sky-600 dark:text-sky-400 transition-colors group-hover:bg-sky-600 group-hover:text-white">
-                <FileText className="size-5" />
-              </span>
-              <h3 className="mt-4 font-bold text-slate-900 dark:text-white group-hover:text-primary dark:group-hover:text-[#60A5FA] min-h-[1.5rem]">
-                Kho tài liệu học tập
-              </h3>
-              <p className="mt-1 text-xs text-slate-600 dark:text-slate-300 line-clamp-2 min-h-[2.5rem]">
-                Tải slide bài giảng, giáo trình PDF, file DOCX và tài liệu theo tuần học.
-              </p>
-            </div>
-            <div className="mt-auto pt-4 flex items-center justify-between border-t border-slate-100 dark:border-slate-800/80 text-xs font-semibold text-sky-700 dark:text-sky-400">
-              <span>{data.materials.length} tài liệu</span>
-              <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-1" />
-            </div>
-          </Link>
-
-          <Link
-            href="/student/assignments"
-            className="group flex flex-col justify-between h-full rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111C2D] p-5 transition-all duration-200 hover:-translate-y-1 hover:border-[#154C99]/50 hover:shadow-md"
-          >
-            <div>
-              <span className="grid size-11 place-items-center rounded-xl bg-orange-500/15 text-orange-600 dark:text-orange-400 transition-colors group-hover:bg-orange-600 group-hover:text-white">
-                <FileCheck2 className="size-5" />
-              </span>
-              <h3 className="mt-4 font-bold text-slate-900 dark:text-white group-hover:text-primary dark:group-hover:text-[#60A5FA] min-h-[1.5rem]">
-                Bài tập & Đồ án
-              </h3>
-              <p className="mt-1 text-xs text-slate-600 dark:text-slate-300 line-clamp-2 min-h-[2.5rem]">
-                Nộp bài tập tự luận, báo cáo thực hành và xem điểm số, nhận xét của giảng viên.
-              </p>
-            </div>
-            <div className="mt-auto pt-4 flex items-center justify-between border-t border-slate-100 dark:border-slate-800/80 text-xs font-semibold text-orange-700 dark:text-orange-400">
-              <span>{activeAssignmentsCount} bài cần nộp</span>
-              <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-1" />
-            </div>
-          </Link>
-
-          <Link
-            href="/student/exams"
-            className="group flex flex-col justify-between h-full rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111C2D] p-5 transition-all duration-200 hover:-translate-y-1 hover:border-[#154C99]/50 hover:shadow-md"
-          >
-            <div>
-              <span className="grid size-11 place-items-center rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 transition-colors group-hover:bg-amber-600 group-hover:text-white">
-                <ClipboardList className="size-5" />
-              </span>
-              <h3 className="mt-4 font-bold text-slate-900 dark:text-white group-hover:text-primary dark:group-hover:text-[#60A5FA] min-h-[1.5rem]">
-                Phòng thi trực tuyến
-              </h3>
-              <p className="mt-1 text-xs text-slate-600 dark:text-slate-300 line-clamp-2 min-h-[2.5rem]">
-                Làm bài thi trắc nghiệm & tự luận trực tuyến, theo dõi thời gian và lịch sử điểm thi.
-              </p>
-            </div>
-            <div className="mt-auto pt-4 flex items-center justify-between border-t border-slate-100 dark:border-slate-800/80 text-xs font-semibold text-amber-700 dark:text-amber-400">
-              <span>{data.openExams.length} đề đang mở</span>
-              <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-1" />
-            </div>
-          </Link>
-
-          <Link
-            href="/student/results"
-            className="group flex flex-col justify-between h-full rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111C2D] p-5 transition-all duration-200 hover:-translate-y-1 hover:border-[#154C99]/50 hover:shadow-md"
-          >
-            <div>
-              <span className="grid size-11 place-items-center rounded-xl bg-purple-500/15 text-purple-600 dark:text-purple-400 transition-colors group-hover:bg-purple-600 group-hover:text-white">
-                <Trophy className="size-5" />
-              </span>
-              <h3 className="mt-4 font-bold text-slate-900 dark:text-white group-hover:text-primary dark:group-hover:text-[#60A5FA] min-h-[1.5rem]">
-                Kết quả học tập
-              </h3>
-              <p className="mt-1 text-xs text-slate-600 dark:text-slate-300 line-clamp-2 min-h-[2.5rem]">
-                Bảng điểm tổng hợp, lịch sử làm bài thi, điểm trung bình và bài tập đã nộp.
-              </p>
-            </div>
-            <div className="mt-auto pt-4 flex items-center justify-between border-t border-slate-100 dark:border-slate-800/80 text-xs font-semibold text-purple-700 dark:text-purple-400">
-              <span>{data.attempts.length} bài đã nộp</span>
-              <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-1" />
-            </div>
-          </Link>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 items-stretch gap-3 sm:gap-4 w-full min-w-0">
+          {[
+            {
+              href: '/student/classes',
+              title: 'Lớp học của tôi',
+              description: 'Xem lớp đang học, giảng viên và năm học.',
+              footer: `${data.classes.length} lớp học`,
+              Icon: BookOpen,
+              iconClass:
+                'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 group-hover:bg-emerald-600 group-hover:text-white',
+              footerClass: 'text-emerald-700 dark:text-emerald-400',
+            },
+            {
+              href: '/student/materials',
+              title: 'Kho tài liệu học tập',
+              description: 'Tải slide, giáo trình PDF, DOCX theo tuần.',
+              footer: `${data.materials.length} tài liệu`,
+              Icon: FileText,
+              iconClass:
+                'bg-sky-500/15 text-sky-600 dark:text-sky-400 group-hover:bg-sky-600 group-hover:text-white',
+              footerClass: 'text-sky-700 dark:text-sky-400',
+            },
+            {
+              href: '/student/assignments',
+              title: 'Bài tập & Đồ án',
+              description: 'Nộp bài, báo cáo và xem điểm, nhận xét.',
+              footer: `${activeAssignmentsCount} bài cần nộp`,
+              Icon: FileCheck2,
+              iconClass:
+                'bg-orange-500/15 text-orange-600 dark:text-orange-400 group-hover:bg-orange-600 group-hover:text-white',
+              footerClass: 'text-orange-700 dark:text-orange-400',
+            },
+            {
+              href: '/student/exams',
+              title: 'Phòng thi trực tuyến',
+              description: 'Làm bài thi trực tuyến, xem lịch sử điểm.',
+              footer: `${data.openExams.length} đề đang mở`,
+              Icon: ClipboardList,
+              iconClass:
+                'bg-amber-500/15 text-amber-600 dark:text-amber-400 group-hover:bg-amber-600 group-hover:text-white',
+              footerClass: 'text-amber-700 dark:text-amber-400',
+            },
+            {
+              href: '/student/results',
+              title: 'Kết quả học tập',
+              description: 'Bảng điểm, lịch sử thi và điểm trung bình.',
+              footer: `${data.attempts.length} bài đã nộp`,
+              Icon: Trophy,
+              iconClass:
+                'bg-purple-500/15 text-purple-600 dark:text-purple-400 group-hover:bg-purple-600 group-hover:text-white',
+              footerClass: 'text-purple-700 dark:text-purple-400',
+            },
+          ].map((area) => (
+            <Link key={area.href} href={area.href} className="block h-full">
+              <div className="group h-full flex flex-col justify-between rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111C2D] p-4 xl:p-5 transition-all duration-200 hover:-translate-y-1 hover:border-[#154C99]/50 hover:shadow-md">
+                <div>
+                  <span
+                    className={`grid size-11 place-items-center rounded-xl transition-colors ${area.iconClass}`}
+                  >
+                    <area.Icon className="size-5" />
+                  </span>
+                  <h3 className="mt-4 flex items-start text-[15px] font-bold leading-snug text-slate-900 dark:text-white group-hover:text-primary dark:group-hover:text-[#60A5FA] min-h-[1.5rem]">
+                    {area.title}
+                  </h3>
+                  <p className="mt-1.5 mb-5 text-sm leading-relaxed text-slate-600 dark:text-slate-400 line-clamp-2">
+                    {area.description}
+                  </p>
+                </div>
+                <div
+                  className={`mt-auto pt-3 border-t border-slate-100 dark:border-slate-800/70 flex items-center justify-between text-xs font-medium ${area.footerClass}`}
+                >
+                  <span>{area.footer}</span>
+                  <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-1" />
+                </div>
+              </div>
+            </Link>
+          ))}
         </div>
       </section>
 
