@@ -947,7 +947,7 @@
   - [x] Đăng ký & kích hoạt Windows Scheduled Task `AutoBankELearningServer` (`AtStartup`, `SYSTEM`), kiểm thử thực tế `https://desktop-bbe9lgh.tail3de3b4.ts.net` (`TASK_STATE=Running`, `GET /login` 200, `POST /api/auth/login` 200 + `autobank_session` cookie).
   - [x] Tạo Local Commit an toàn (không tự ý push) và ghi nhận mã commit hash.
 
-- [x] **Phase 84**: Đồng bộ giao diện Admin "Giảng viên & Phân môn" theo chuẩn "Tài khoản Sinh viên" & sửa lỗi cắt chữ tại "Khu vực học tập" (`/student/dashboard`):
+- [x] **Phase 84 (Commit 964e40)**: Đồng bộ giao diện Admin "Giảng viên & Phân môn" theo chuẩn "Tài khoản Sinh viên" & sửa lỗi cắt chữ tại "Khu vực học tập" (`/student/dashboard`):
   - [x] **Mục tiêu 1 (`/admin/teacher-access`)**: Header + 4 thẻ KPI lớn (Tổng GV / Đang hoạt động / Chờ duyệt hồ sơ / Đang bị khóa); 3 tab (Tài khoản Giảng viên mặc định, Phân công môn học, Duyệt hồ sơ & Mã mời); bảng tài khoản có Avatar, Email, Môn phụ trách, Ngày tạo, Trạng thái, nút Phân môn + Khóa/Mở khóa (Server Action `toggleTeacherStatus` + `revalidatePath`); tab Phân công có tìm kiếm GV/môn; 2 thẻ Mời GV / Mã mời gần đây cao bằng nhau.
     + File: `lib/admin-teachers.ts` (mới), `app/admin/teacher-access/actions.ts`, `app/admin/teacher-access/teacher-access-client.tsx` (mới), `teacher-subject-manager.tsx`, `invitation-form.tsx`, `page.tsx`.
     + Acceptance: giữ nguyên Duyệt/Từ chối hồ sơ, Mời GV, Gán/Gỡ môn, Giao lớp; Light/Dark + Responsive.
