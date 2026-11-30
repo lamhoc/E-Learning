@@ -509,3 +509,59 @@ export async function reviewTeacherApplication(formData: FormData) {
 
   redirect(`/admin/teacher-access?success=${approve ? 'approved' : 'rejected'}`);
 }
+
+/**
+ * Khóa / Mở khóa tài khoản giảng viên (dùng chung cơ chế `is_blocked` + `banned_until`
+ * với toggleStudentStatus ở trang Quản lý Sinh viên).
+ */
+export async function toggleTeacherStatus(
+  userId: string,
+  isBlocked: boolean,
+): Promise<{ success: boolean; error?: string }> {
+  if (!/^[0-9a-f-]{36}$/i.test(userId)) {
+    return { success: false, error: 'User ID không hợp lệ.' };
+  }
+
+  const { error: adminError, user } = await verifyAdminCaller();
+  if (adminError || !user) return { success: false, error: adminError || 'Không có quyền quản trị.' };
+
+  if (user.id === userId) {
+    return { success: false, error: 'Không thể tự khóa tài khoản của chính bạn.' };
+  }
+
+  try {
+    const ds = await getDataSource();
+    const targetRole = await ds.getRepository(UserRoleSchema).findOne({ where: { user_id: userId } });
+
+    if (targetRole?.role !== 'teacher') {
+      return { success: false, error: 'Tài khoản này không phải giảng viên.' };
+    }
+
+    const bannedUntil = isBlocked
+      ? new Date(Date.now() + 100 * 365 * 24 * 60 * 60 * 1000).toISOString()
+      : null;
+
+    await ds.getRepository(UserSchema).update(
+      { id: userId },
+      { is_blocked: isBlocked, banned_until: bannedUntil },
+    );
+
+    if (!isBlocked) {
+      const notifRepo = ds.getRepository(NotificationSchema);
+      await notifRepo.save(
+        notifRepo.create({
+          user_id: userId,
+          title: 'Tài khoản đã được mở khóa',
+          message: 'Tài khoản giảng viên của bạn đã được quản trị viên khôi phục quyền truy cập.',
+          data: {},
+        }),
+      );
+    }
+
+    revalidatePath('/admin/teacher-access');
+    return { success: true };
+  } catch (err) {
+    console.error('Lỗi khi thay đổi trạng thái giảng viên:', err);
+    return { success: false, error: 'Đã xảy ra lỗi hệ thống khi xử lý yêu cầu.' };
+  }
+}

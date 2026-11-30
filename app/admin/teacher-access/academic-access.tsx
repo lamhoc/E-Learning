@@ -9,10 +9,9 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { TeacherSubjectManager } from './teacher-subject-manager';
 
 export type AcademicSubject = { id: string; code: string; name: string };
-export type AcademicTeacher = { id: string; name: string };
+export type AcademicTeacher = { id: string; name: string; email?: string };
 export type AcademicAssignment = {
   teacherId: string;
   teacherName: string;
@@ -32,35 +31,13 @@ export type AcademicClass = {
   eligibleTeachers: AcademicTeacher[];
 };
 
-export function AcademicAccess({
-  subjects,
-  teachers,
-  assignments,
-  classes,
-}: {
-  subjects: AcademicSubject[];
-  teachers: AcademicTeacher[];
-  assignments: AcademicAssignment[];
-  classes: AcademicClass[];
-}) {
+/**
+ * Card "Lớp học & Giảng viên phụ trách" (Tab Phân công môn học).
+ * Phần gán/gỡ môn nằm ở TeacherSubjectManager (client) do TeacherAccessClient render.
+ */
+export function AcademicClassesPanel({ classes }: { classes: AcademicClass[] }) {
   return (
-    <section className="space-y-6" aria-labelledby="academic-access-title">
-      <div>
-        <h2 id="academic-access-title" className="text-xl font-bold text-slate-900 dark:text-white tracking-tight">
-          Phân công môn học & Danh mục đào tạo
-        </h2>
-        <p className="mt-1 text-xs text-muted-foreground">
-          Danh mục môn học do quản trị viên quản lý. Giảng viên chỉ được phép tạo đề thi và mở lớp trong các môn được phân công.
-        </p>
-      </div>
-
-      {/* Trọng tâm Tab 2: Danh sách giáo viên và gán/hủy môn trực quan */}
-      <TeacherSubjectManager
-        teachers={teachers}
-        subjects={subjects}
-        assignments={assignments}
-      />
-
+    <section className="space-y-6" aria-label="Lớp học và giảng viên phụ trách">
       {/* Card Lớp và Giảng viên phụ trách - Chiếm toàn bộ chiều rộng (w-full) */}
       <Card className="border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111C2D] shadow-xs w-full">
         <CardHeader className="flex flex-row items-center justify-between border-b border-slate-100 dark:border-slate-800 bg-white dark:bg-[#111C2D] pb-3.5">
