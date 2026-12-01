@@ -799,7 +799,7 @@ export async function callAiChatStream(
   if (groqKey) {
     try {
       const groq = new Groq({ apiKey: groqKey, baseURL: groqBaseUrl });
-      let candidateList = await buildCandidateList(groqKey, groqBaseUrl, cleanOptions.preferredModel, groqModel);
+      const candidateList = await buildCandidateList(groqKey, groqBaseUrl, cleanOptions.preferredModel, groqModel);
       let hasTriedDiscovery = false;
 
       for (let i = 0; i < candidateList.length; i++) {

@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getCurrentUserWithRole } from '@/lib/auth-cache';
+import { getCurrentUser } from '@/lib/auth-cache';
 import {
   callAiChatCompletion,
   callAiChatStream,
@@ -93,21 +93,23 @@ export async function POST(request: Request) {
     );
   }
 
-  // 2. Xác định vai trò người dùng (Giảng viên / Sinh viên) để cá nhân hóa System Prompt
-  let userRole: 'teacher' | 'admin' | 'student' = 'student';
-  try {
-    const ROLE_LOOKUP_TIMEOUT_MS = 1500;
-    const resolved = await Promise.race([
-      getCurrentUserWithRole(),
-      new Promise<null>((resolve) => setTimeout(() => resolve(null), ROLE_LOOKUP_TIMEOUT_MS)),
-    ]);
-
-    if (resolved?.user && (resolved.role === 'teacher' || resolved.role === 'admin')) {
-      userRole = resolved.role;
-    }
-  } catch (authErr) {
-    console.warn('[Chat-AI] Bỏ qua kiểm tra session:', authErr);
+  // 2. Xác thực người dùng & chặn tài khoản bị khóa (RBAC Guard)
+  const { user: authUser, role: authRole, error: authError } = await getCurrentUser();
+  if (authError === 'Tài khoản đã bị khóa.') {
+    return NextResponse.json(
+      { error: 'Tài khoản của bạn hiện đang bị khóa. Vui lòng liên hệ quản trị viên.' },
+      { status: 403 }
+    );
   }
+  if (!authUser) {
+    return NextResponse.json(
+      { error: 'Vui lòng đăng nhập để sử dụng Gia sư AI.' },
+      { status: 401 }
+    );
+  }
+
+  const userRole: 'teacher' | 'admin' | 'student' =
+    authRole === 'teacher' || authRole === 'admin' ? authRole : 'student';
 
   const isTeacher = userRole === 'teacher' || userRole === 'admin';
 

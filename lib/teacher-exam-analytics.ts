@@ -111,11 +111,17 @@ function calculateMedian(numbers: number[]): number {
   return Number(sorted[mid].toFixed(2));
 }
 
+const UUID_RE = /^[0-9a-f-]{36}$/i;
+
 export async function getTeacherExamAnalytics(examId: string): Promise<TeacherExamAnalyticsData> {
   const { user, error: authError } = await getCurrentUser();
 
   if (authError || !user) {
     redirect('/login');
+  }
+
+  if (!UUID_RE.test(examId)) {
+    redirect('/teacher/exams');
   }
 
   const { data: roleRecord, error: roleError } = await getCurrentRoleRecord();

@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState, useTransition, useRef } from 'react';
+import { useEffect, useMemo, useState, useTransition, useRef } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
@@ -83,6 +83,12 @@ export function StudentAssignments({
   const [filter, setFilter] = useState<'all' | 'pending' | 'submitted' | 'graded'>('all');
   const [selectedClassId, setSelectedClassId] = useState<string>(initialClassId || 'all');
   const [activeUploadId, setActiveUploadId] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState<number | null>(null);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setNowMs(Date.now()), 0);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   const uniqueClasses = useMemo<ClassFilterOption[]>(() => {
     const map = new Map<string, ClassFilterOption>();
@@ -242,7 +248,7 @@ export function StudentAssignments({
           {filteredAssignments.map((assignment) => {
             const submission = assignment.submission;
             const isGraded = submission?.score !== null && submission?.score !== undefined;
-            const isOverdue = new Date() > new Date(assignment.due_date);
+            const isOverdue = nowMs !== null && nowMs > new Date(assignment.due_date).getTime();
             const isUploadOpen = activeUploadId === assignment.id;
 
             return (

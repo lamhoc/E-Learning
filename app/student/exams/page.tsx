@@ -147,7 +147,9 @@ function ExamCard({ exam }: { exam: StudentExam }) {
       </CardHeader>
       <CardContent className="flex flex-1 flex-col justify-between p-5 pt-0">
         <div>
-          <h3 className="text-base font-bold text-slate-900 dark:text-white line-clamp-2 min-h-[3rem]">{exam.title}</h3>
+          <div className="min-h-[3rem]">
+            <h3 className="text-base font-bold text-slate-900 dark:text-white line-clamp-2">{exam.title}</h3>
+          </div>
           <p className="mt-1 text-sm text-slate-500 font-medium">
             {getRelatedName(exam.subject) || 'Môn học'}
           </p>

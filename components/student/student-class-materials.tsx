@@ -212,7 +212,9 @@ export function StudentClassMaterials({
                 </div>
 
                 <div>
-                  <h4 className="font-bold text-slate-900 dark:text-white text-sm line-clamp-2 min-h-[2.5rem]">{item.title}</h4>
+                  <div className="min-h-[2.5rem]">
+                    <h4 className="font-bold text-slate-900 dark:text-white text-sm line-clamp-2">{item.title}</h4>
+                  </div>
                   {item.description && (
                     <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 line-clamp-2 leading-relaxed">
                       {item.description}

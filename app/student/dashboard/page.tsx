@@ -388,9 +388,11 @@ async function StudentDashboardDataContent() {
                       </span>
                     )}
                   </div>
-                  <CardTitle className="mt-2 text-sm font-bold text-slate-900 dark:text-white line-clamp-2 min-h-[2.5rem]">
-                    {exam.title}
-                  </CardTitle>
+                  <div className="mt-2 min-h-[2.5rem]">
+                    <CardTitle className="text-sm font-bold text-slate-900 dark:text-white line-clamp-2">
+                      {exam.title}
+                    </CardTitle>
+                  </div>
                   <p className="text-xs text-slate-500">
                     {getRelatedName(exam.subject) || 'Môn học'} · {exam.duration_minutes} phút
                   </p>

@@ -330,9 +330,11 @@ export function StudentResultsClient({ examResults, assignmentResults }: Props) 
                         </Badge>
                       </div>
 
-                      <CardTitle className="mt-3 text-base font-bold text-slate-900 dark:text-white line-clamp-2 min-h-[3rem]">
-                        {item.examTitle}
-                      </CardTitle>
+                      <div className="mt-3 min-h-[3rem]">
+                        <CardTitle className="text-base font-bold text-slate-900 dark:text-white line-clamp-2">
+                          {item.examTitle}
+                        </CardTitle>
+                      </div>
                       <CardDescription className="text-xs text-slate-600 dark:text-slate-300">
                         Nộp lúc: {formatDate(item.submittedAt)}
                       </CardDescription>
@@ -492,9 +494,11 @@ export function StudentResultsClient({ examResults, assignmentResults }: Props) 
                       </Badge>
                     </div>
 
-                    <CardTitle className="mt-3 text-base font-bold text-slate-900 dark:text-white line-clamp-2 min-h-[3rem]">
-                      {sub.assignmentTitle}
-                    </CardTitle>
+                    <div className="mt-3 min-h-[3rem]">
+                      <CardTitle className="text-base font-bold text-slate-900 dark:text-white line-clamp-2">
+                        {sub.assignmentTitle}
+                      </CardTitle>
+                    </div>
                     <CardDescription className="text-xs text-slate-600 dark:text-slate-300">
                       Nộp lúc: {formatDate(sub.submittedAt)}
                     </CardDescription>

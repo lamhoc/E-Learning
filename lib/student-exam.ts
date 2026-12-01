@@ -13,12 +13,15 @@ import { getCurrentUser } from '@/lib/auth-cache';
 import { getRepo } from '@/lib/db/data-source';
 import {
   AttemptResultSchema,
+  ClassMembershipSchema,
   ExamAttemptSchema,
+  ExamClassSchema,
   ExamQuestionSchema,
   ExamSchema,
   ProfileSchema,
   StudentAnswerSchema,
   SubjectSchema,
+  UserRoleSchema,
 } from '@/lib/db/entities';
 
 export type ExamQuestionOption = {
@@ -89,11 +92,17 @@ export type StudentExamPageData = {
   isOpenNow: boolean;
 };
 
+const UUID_RE = /^[0-9a-f-]{36}$/i;
+
 export async function getStudentExamPageData(examId: string): Promise<StudentExamPageData> {
   const { user, error: authError } = await getCurrentUser();
 
   if (authError || !user) {
     redirect('/login');
+  }
+
+  if (!UUID_RE.test(examId)) {
+    redirect('/student/exams');
   }
 
   const [
@@ -104,6 +113,9 @@ export async function getStudentExamPageData(examId: string): Promise<StudentExa
     attemptRepo,
     resultRepo,
     answerRepo,
+    examClassRepo,
+    membershipRepo,
+    roleRepo,
   ] = await Promise.all([
     getRepo(ExamSchema),
     getRepo(SubjectSchema),
@@ -112,9 +124,12 @@ export async function getStudentExamPageData(examId: string): Promise<StudentExa
     getRepo(ExamAttemptSchema),
     getRepo(AttemptResultSchema),
     getRepo(StudentAnswerSchema),
+    getRepo(ExamClassSchema),
+    getRepo(ClassMembershipSchema),
+    getRepo(UserRoleSchema),
   ]);
 
-  const [rawExam, profile, rawQuestions, rawAttempts] = await Promise.all([
+  const [rawExam, profile, rawQuestions, rawAttempts, roleRecord, examClasses] = await Promise.all([
     examRepo.findOne({ where: { id: examId } }),
     profileRepo.findOne({ where: { id: user.id } }),
     questionRepo.find({
@@ -125,10 +140,23 @@ export async function getStudentExamPageData(examId: string): Promise<StudentExa
       where: { exam_id: examId, student_id: user.id },
       order: { attempt_no: 'DESC' },
     }),
+    roleRepo.findOne({ where: { user_id: user.id } }),
+    examClassRepo.find({ where: { exam_id: examId } }),
   ]);
 
-  if (!rawExam) {
-    redirect('/student/dashboard');
+  if (!rawExam || rawExam.status === 'draft' || rawExam.status === 'archived') {
+    redirect('/student/exams');
+  }
+
+  // Bảo mật RBAC: Sinh viên chỉ được truy cập đề thi thuộc lớp mình đã ghi danh (hoặc đã có lượt thi)
+  if (roleRecord?.role === 'student' && examClasses.length > 0 && rawAttempts.length === 0) {
+    const classIds = examClasses.map((ec) => ec.class_id);
+    const membership = await membershipRepo.findOne({
+      where: { student_id: user.id, class_id: In(classIds) },
+    });
+    if (!membership) {
+      redirect('/student/exams');
+    }
   }
 
   const attemptIds = rawAttempts.map((a) => a.id);
@@ -185,7 +213,8 @@ export async function getStudentExamPageData(examId: string): Promise<StudentExa
       started_at: att.started_at,
       submitted_at: att.submitted_at,
       status: att.status,
-      total_score: resultObj?.total_score != null ? Number(resultObj.total_score) : null,
+      total_score:
+        resultObj?.released_at && resultObj.total_score != null ? Number(resultObj.total_score) : null,
       released_at: resultObj?.released_at ?? null,
     };
   });

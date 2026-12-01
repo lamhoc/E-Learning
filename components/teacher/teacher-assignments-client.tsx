@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useRef, useTransition } from 'react';
+import { useEffect, useState, useRef, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   AlertCircle,
@@ -67,6 +67,12 @@ export function TeacherAssignmentsClient({
   const [selectedClassId, setSelectedClassId] = useState<string>(initialClassId || 'all');
   const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'graded'>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [nowMs, setNowMs] = useState<number | null>(null);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setNowMs(Date.now()), 0);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   // Create Assignment Modal
   const [isCreateOpen, setIsCreateOpen] = useState(false);
@@ -309,7 +315,7 @@ export function TeacherAssignmentsClient({
           <div className="min-w-[150px]">
             <select
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value as any)}
+              onChange={(e) => setStatusFilter(e.target.value as 'all' | 'pending' | 'graded')}
               className="h-9 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 px-3 py-1 text-xs text-slate-900 dark:text-slate-100 shadow-2xs focus:border-[#154C99] focus:outline-none focus:ring-1 focus:ring-[#154C99]"
             >
               <option value="all">Tất cả bài tập</option>
@@ -387,7 +393,7 @@ export function TeacherAssignmentsClient({
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 items-stretch">
           {filteredAssignments.map((a) => {
-            const isDuePassed = new Date() > new Date(a.due_date);
+            const isDuePassed = nowMs !== null && nowMs > new Date(a.due_date).getTime();
             return (
               <Card
                 key={a.id}

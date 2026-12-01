@@ -183,7 +183,7 @@ export default async function AdminHubPage() {
                   </Badge>
                   <span className="inline-flex items-center gap-1 rounded-full bg-blue-500/10 px-2.5 py-0.5 text-[11px] font-bold text-primary">
                     <UserCheck className="size-3 text-primary" />
-                    {studentCount} tài khoản hoạt động
+                    {studentCount} tài khoản sinh viên
                   </span>
                 </div>
               </div>

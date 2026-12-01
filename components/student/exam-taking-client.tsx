@@ -827,7 +827,7 @@ export function ExamTakingClient({
               <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
                 <div
                   className="h-full bg-emerald-600 transition-all duration-300"
-                  style={{ width: `${(answeredCount / shuffledQuestions.length) * 100}%` }}
+                  style={{ width: `${shuffledQuestions.length > 0 ? (answeredCount / shuffledQuestions.length) * 100 : 0}%` }}
                 />
               </div>
 
@@ -899,7 +899,7 @@ export function ExamTakingClient({
             <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
               <div
                 className="h-full bg-emerald-600 transition-all duration-300"
-                style={{ width: `${(answeredCount / shuffledQuestions.length) * 100}%` }}
+                style={{ width: `${shuffledQuestions.length > 0 ? (answeredCount / shuffledQuestions.length) * 100 : 0}%` }}
               />
             </div>
 

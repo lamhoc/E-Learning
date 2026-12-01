@@ -21,9 +21,12 @@ import {
   StudentAnswerGradeSchema,
   StudentAnswerSchema,
   SubjectSchema,
+  TeacherSubjectAssignmentSchema,
   UserRoleSchema,
   UserSchema,
 } from '@/lib/db/entities';
+
+const UUID_RE = /^[0-9a-f-]{36}$/i;
 
 export type EssayQuestionGradingItem = {
   questionId: string;
@@ -166,6 +169,10 @@ async function loadAttemptProctoring(
 }
 
 export async function getTeacherGradingData(attemptId: string): Promise<TeacherGradingPageData> {
+  if (!UUID_RE.test(attemptId)) {
+    notFound();
+  }
+
   const { user, error: authError } = await getCurrentUser();
 
   if (authError || !user) {
@@ -232,6 +239,21 @@ export async function getTeacherGradingData(attemptId: string): Promise<TeacherG
     resultRepo.findOne({ where: { attempt_id: attemptId } }),
     loadAttemptProctoring(attemptId),
   ]);
+
+  if (!examRecord) {
+    notFound();
+  }
+
+  // Bảo mật IDOR: Giảng viên chỉ được chấm bài thuộc đề mình tạo hoặc môn được phân công
+  if (userRole === 'teacher' && examRecord.created_by !== user.id) {
+    const tsaRepo = await getRepo(TeacherSubjectAssignmentSchema);
+    const assignment = await tsaRepo.findOne({
+      where: { teacher_id: user.id, subject_id: examRecord.subject_id },
+    });
+    if (!assignment) {
+      redirect('/teacher/grading');
+    }
+  }
 
   const questionIds = rawQuestions.map((q) => q.id);
   const [subjectRecord, rawKeys] = await Promise.all([
@@ -643,15 +665,32 @@ export async function saveEssayGrades(
       return { status: 'error', message: 'Bạn không có quyền chấm bài thi này.' };
     }
 
-    const [examRepo, questionRepo] = await Promise.all([
+    const [examRepo, questionRepo, attemptCheckRepo] = await Promise.all([
       getRepo(ExamSchema),
       getRepo(ExamQuestionSchema),
+      getRepo(ExamAttemptSchema),
     ]);
 
-    const [examData, questionList] = await Promise.all([
+    const [examData, questionList, attemptCheck] = await Promise.all([
       examRepo.findOne({ where: { id: examId } }),
       questionRepo.find({ where: { exam_id: examId } }),
+      attemptCheckRepo.findOne({ where: { id: attemptId, exam_id: examId, student_id: studentId } }),
     ]);
+
+    if (!examData || !attemptCheck) {
+      return { status: 'error', message: 'Không tìm thấy đề thi hoặc lượt làm bài tương ứng.' };
+    }
+
+    // Bảo mật IDOR: Kiểm tra quyền sở hữu đề/môn của giảng viên trước khi cho lưu điểm
+    if (roleRecord.role === 'teacher' && examData.created_by !== user.id) {
+      const tsaRepo = await getRepo(TeacherSubjectAssignmentSchema);
+      const assignment = await tsaRepo.findOne({
+        where: { teacher_id: user.id, subject_id: examData.subject_id },
+      });
+      if (!assignment) {
+        return { status: 'error', message: 'Bạn không được phân công phụ trách môn học của đề thi này.' };
+      }
+    }
 
     const examTitle = examData?.title || 'Đề thi';
     const maxPointsMap = new Map(questionList.map((q) => [q.id, Number(q.points) || 1]));

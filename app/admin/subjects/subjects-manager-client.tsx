@@ -478,7 +478,7 @@ export function SubjectsManagerClient({
                       <BookOpen className="size-8 text-muted-foreground/40" />
                       <p className="text-sm font-medium">Không tìm thấy môn học nào phù hợp</p>
                       <p className="text-xs text-muted-foreground">
-                        Thử điều chỉnh từ khóa tìm kiếm hoặc bấm nút "Thêm môn học mới" ở trên.
+                        Thử điều chỉnh từ khóa tìm kiếm hoặc bấm nút &ldquo;Thêm môn học mới&rdquo; ở trên.
                       </p>
                     </div>
                   </TableCell>

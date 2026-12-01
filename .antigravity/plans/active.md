@@ -974,3 +974,17 @@
     + Chạy script kiểm thử bóc tách DOCX/PDF + `normalizeMathInput()` trực tiếp phía Node/Server (0 lỗi Server/Client boundary), kiểm tra audit 0 import client-in-server và 0 UUID leak.
     + Chạy `npx tsc --noEmit` và `npm run build` đạt 0 lỗi.
     + Tạo local commit an toàn (TUYỆT ĐỐI không `git push`) và cập nhật mã commit hash cạnh Phase 85.
+
+- [x] **Phase 86**: Tổng kiểm thử toàn diện (QA Audit), săn lỗi bug ẩn & tự động sửa triệt để toàn hệ thống E-Learning (Admin, Giảng viên, Học sinh):
+  - [x] **Giai đoạn 1 (Quét tĩnh & săn lỗi runtime Next.js / SQL Server / TypeORM)**:
+    + Kiểm tra ranh giới Server/Client (0 file server import helper từ `'use client'`), Dynamic Routes (`await params`/`searchParams` + validate UUID chống lỗi SQL Server `uniqueidentifier` 500), Hydration Mismatch.
+    + Kiểm tra 100% đường dẫn (`href`, `router.push`, `redirect`) chống link chết 404, nút chết, nút kẹt loading thiếu `try/finally`.
+    + Kiểm tra DB/TypeORM null-safety, chia cho 0 (`NaN`/`Infinity`), `revalidatePath`, RBAC, chặn tài khoản bị khóa (`is_blocked`/`banned_until`), và chống rò rỉ đáp án khi `show_answers_after_submit === false`.
+  - [x] **Giai đoạn 2 (End-to-End Flow Audit cho Auth, Admin, Giảng viên, Học sinh)**:
+    + Kiểm tra sâu các luồng trọng yếu: Login/Register/Middleware, Admin (`/admin`, `/admin/teacher-access`, `/admin/student-management`, `/admin/subjects`), Teacher (`/teacher/classes`, `materials`, `assignments`, `questions`, `ai-generator`, `exams`, `grading`, `ai-tutor`), Student (`dashboard`, `classes`, `materials`, `assignments`, `exams`, `results`, `ai-tutor`).
+  - [x] **Giai đoạn 3 (Hiển thị, Ký tự/LaTeX, Thương hiệu, Dark Mode & Responsive)**:
+    + Kiểm tra sót thương hiệu cũ (`Mầm Học` / `MamHoc` / `Supabase` trên UI), tag nội bộ, UUID lộ UI, `line-clamp` + `min-h`/`max-h` chung phần tử, Dark Mode thiếu `dark:`, bảng thiếu `overflow-x-auto`.
+  - [x] **Giai đoạn 4 (Sửa lỗi, Kiểm chứng & Local Commit)**:
+    + Sửa triệt để toàn bộ bug phát hiện được (giữ nguyên tính năng ổn định).
+    + Chạy `npx tsc --noEmit`, `npm run lint`, `npm run build` đạt chuẩn 0 lỗi.
+    + Tạo local commit an toàn (TUYỆT ĐỐI không `git push`), ghi nhận commit hash cạnh Phase 86 và xuất báo cáo bảng QA chi tiết.

@@ -73,7 +73,7 @@ export async function getTeacherExamCreateData(editId?: string): Promise<Teacher
   let initialExam: DraftExamInitialData | null = null;
   let draftSubjectId: string | null = null;
 
-  if (editId) {
+  if (editId && /^[0-9a-f-]{36}$/i.test(editId)) {
     const examData = await ds.getRepository(ExamSchema).findOne({ where: { id: editId } });
     if (examData && (examData.created_by === user.id || role === 'admin')) {
       draftSubjectId = examData.subject_id;

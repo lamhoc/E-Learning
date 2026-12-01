@@ -56,10 +56,16 @@ export type AttemptReviewData = {
   questions: AttemptReviewQuestion[];
 };
 
+const UUID_RE = /^[0-9a-f-]{36}$/i;
+
 export async function getStudentAttemptReviewData(
   attemptId: string,
 ): Promise<{ status: 'success'; data: AttemptReviewData } | { status: 'error'; message: string }> {
   try {
+    if (!UUID_RE.test(attemptId)) {
+      return { status: 'error', message: 'Mã lượt thi không hợp lệ.' };
+    }
+
     const { user, error: authErr } = await getCurrentUser();
 
     if (authErr || !user) {
@@ -93,6 +99,14 @@ export async function getStudentAttemptReviewData(
 
     if (attempt.student_id !== user.id) {
       return { status: 'error', message: 'Bạn không có quyền truy cập bài làm của thí sinh khác.' };
+    }
+
+    // Chặn tuyệt đối xem bài làm / đáp án khi lượt thi vẫn đang diễn ra (chưa nộp bài)
+    if (attempt.status === 'in_progress') {
+      return {
+        status: 'error',
+        message: 'Bạn chỉ có thể xem lại bài làm sau khi đã nộp bài thi.',
+      };
     }
 
     const [rawExam, resultRecord, rawQuestionsData, rawAnswers, rawGrades] = await Promise.all([
@@ -194,7 +208,7 @@ export async function getStudentAttemptReviewData(
         const isAnswered = Boolean(studentOption);
         if (!isAnswered) {
           unansweredCount++;
-          isCorrect = false;
+          if (showAnswers) isCorrect = false;
         } else if (showAnswers && key) {
           if (key.correctOptionKey && studentOption === key.correctOptionKey) {
             isCorrect = true;
@@ -208,8 +222,8 @@ export async function getStudentAttemptReviewData(
         const isAnswered = Boolean(studentText && studentText.trim());
         if (!isAnswered) {
           unansweredCount++;
-          isCorrect = false;
-        } else if (awardedPoints !== null) {
+          if (showAnswers) isCorrect = false;
+        } else if (showAnswers && awardedPoints !== null) {
           if (awardedPoints >= q.points || awardedPoints > 0) {
             isCorrect = true;
             correctCount++;
@@ -220,6 +234,9 @@ export async function getStudentAttemptReviewData(
         }
       }
 
+      // Bảo mật tuyệt đối: Khi giảng viên TẮT "Cho xem đáp án", KHÔNG rò rỉ
+      // `awardedPoints`, `teacherFeedback` (vốn chứa "Sai (Đáp án đúng: X)"),
+      // `correctOption`, `modelAnswer`, `rubric`, `explanation`, hay `isCorrect`.
       const item: AttemptReviewQuestion = {
         questionNumber: idx + 1,
         questionId: q.id,
@@ -233,8 +250,8 @@ export async function getStudentAttemptReviewData(
         maxPoints: q.points,
         studentOption,
         studentText,
-        awardedPoints,
-        teacherFeedback,
+        awardedPoints: showAnswers ? awardedPoints : null,
+        teacherFeedback: showAnswers ? teacherFeedback : null,
       };
 
       if (showAnswers && key) {
@@ -248,8 +265,11 @@ export async function getStudentAttemptReviewData(
       return item;
     });
 
+    // Chỉ hiển thị tổng điểm khi kết quả đã được công bố (released_at != null)
     const totalScore =
-      resultRecord && resultRecord.total_score !== null ? Number(resultRecord.total_score) : null;
+      resultRecord && resultRecord.released_at && resultRecord.total_score !== null
+        ? Number(resultRecord.total_score)
+        : null;
 
     return {
       status: 'success',

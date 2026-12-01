@@ -39,7 +39,13 @@ export type SubmitAttemptResult = {
   isFullyGraded?: boolean;
 };
 
+const UUID_RE = /^[0-9a-f-]{36}$/i;
+
 export async function startOrResumeExamAttempt(examId: string): Promise<StartAttemptResult> {
+  if (!UUID_RE.test(examId)) {
+    return { status: 'error', message: 'Mã đề thi không hợp lệ.' };
+  }
+
   const { user, error: authError } = await getCurrentUser();
 
   if (authError || !user) {
@@ -156,6 +162,10 @@ export async function saveStudentAnswerAction(
     answerText?: string | null;
   },
 ): Promise<SaveAnswerResult> {
+  if (!UUID_RE.test(attemptId) || !UUID_RE.test(examId) || !UUID_RE.test(questionId)) {
+    return { status: 'error', message: 'Tham số câu hỏi hoặc lượt thi không hợp lệ.' };
+  }
+
   const { user, error: authError } = await getCurrentUser();
 
   if (authError || !user) {
@@ -218,6 +228,10 @@ export async function submitExamAttemptAction(
   attemptId: string,
   examId: string,
 ): Promise<SubmitAttemptResult> {
+  if (!UUID_RE.test(attemptId) || !UUID_RE.test(examId)) {
+    return { status: 'error', message: 'Mã lượt thi hoặc đề thi không hợp lệ.' };
+  }
+
   const { user, error: authError } = await getCurrentUser();
 
   if (authError || !user) {
@@ -404,6 +418,10 @@ export async function logExamTabViolationAction(
   violationCount: number,
   reason: string = 'tab_switch',
 ): Promise<LogViolationResult> {
+  if (!UUID_RE.test(attemptId) || !UUID_RE.test(examId)) {
+    return { status: 'error', message: 'Mã lượt thi hoặc đề thi không hợp lệ.' };
+  }
+
   const { user, error: authError } = await getCurrentUser();
 
   if (authError || !user) {
