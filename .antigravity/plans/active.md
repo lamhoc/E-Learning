@@ -989,7 +989,7 @@
     + Chạy `npx tsc --noEmit`, `npm run lint`, `npm run build` đạt chuẩn 0 lỗi.
     + Tạo local commit an toàn (TUYỆT ĐỐI không `git push`), ghi nhận commit hash cạnh Phase 86 và xuất báo cáo bảng QA chi tiết.
 
-- [x] **Phase 87**: Nâng cấp toàn diện Gia sư AI ở cả giao diện Học sinh (`/student/ai-tutor`) và Giảng viên (`/teacher/ai-tutor`) — chấm dứt lỗi kết nối `400/429/timeout` & hoàn thiện UX chuẩn Gemini / ChatGPT:
+- [x] **Phase 87 (Commit 22a51ed)**: Nâng cấp toàn diện Gia sư AI ở cả giao diện Học sinh (`/student/ai-tutor`) và Giảng viên (`/teacher/ai-tutor`) — chấm dứt lỗi kết nối `400/429/timeout` & hoàn thiện UX chuẩn Gemini / ChatGPT:
   - [x] **Mục tiêu 1 (`lib/ai-provider.ts` & `lib/ai-continuation.ts`)**:
     + Nâng cấp `sanitizeChatHistory`: cắt sạch mọi tin `assistant` đứng trước tin `user` đầu tiên (lời chào), lọc tin báo lỗi cũ, gộp tin trùng vai trò, giới hạn sliding window tối đa **8 tin nhắn gần nhất** (tổng dưới **8.000 ký tự**) chống 429 TPM ở lượt 2–4.
     + Thiết lập trần `max_tokens` an toàn theo từng model (`gemini-2.5/2.0-flash`: `4096`, `llama-3.3-70b` / `llama-4-scout` / `qwen3-32b`: `4096`, `llama-3.1-8b-instant`: `2048`, Free Gateway: không ép `max_tokens` lớn).
