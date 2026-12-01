@@ -975,7 +975,7 @@
     + Chạy `npx tsc --noEmit` và `npm run build` đạt 0 lỗi.
     + Tạo local commit an toàn (TUYỆT ĐỐI không `git push`) và cập nhật mã commit hash cạnh Phase 85.
 
-- [x] **Phase 86**: Tổng kiểm thử toàn diện (QA Audit), săn lỗi bug ẩn & tự động sửa triệt để toàn hệ thống E-Learning (Admin, Giảng viên, Học sinh):
+- [x] **Phase 86 (Commit cfc5e95)**: Tổng kiểm thử toàn diện (QA Audit), săn lỗi bug ẩn & tự động sửa triệt để toàn hệ thống E-Learning (Admin, Giảng viên, Học sinh):
   - [x] **Giai đoạn 1 (Quét tĩnh & săn lỗi runtime Next.js / SQL Server / TypeORM)**:
     + Kiểm tra ranh giới Server/Client (0 file server import helper từ `'use client'`), Dynamic Routes (`await params`/`searchParams` + validate UUID chống lỗi SQL Server `uniqueidentifier` 500), Hydration Mismatch.
     + Kiểm tra 100% đường dẫn (`href`, `router.push`, `redirect`) chống link chết 404, nút chết, nút kẹt loading thiếu `try/finally`.
