@@ -266,7 +266,7 @@ async function StudentDashboardDataContent() {
             {
               href: '/student/classes',
               title: 'Lớp học của tôi',
-              description: 'Xem lớp đang học, giảng viên và năm học.',
+              description: 'Xem danh sách lớp đang theo học, giảng viên phụ trách và năm học.',
               footer: `${data.classes.length} lớp học`,
               Icon: BookOpen,
               iconClass:
@@ -276,7 +276,7 @@ async function StudentDashboardDataContent() {
             {
               href: '/student/materials',
               title: 'Kho tài liệu học tập',
-              description: 'Tải slide, giáo trình PDF, DOCX theo tuần.',
+              description: 'Tải slide bài giảng, giáo trình PDF, file DOCX và học liệu môn học.',
               footer: `${data.materials.length} tài liệu`,
               Icon: FileText,
               iconClass:
@@ -286,7 +286,7 @@ async function StudentDashboardDataContent() {
             {
               href: '/student/assignments',
               title: 'Bài tập & Đồ án',
-              description: 'Nộp bài, báo cáo và xem điểm, nhận xét.',
+              description: 'Nộp bài tập tự luận, báo cáo thực hành và xem điểm chấm từ giảng viên.',
               footer: `${activeAssignmentsCount} bài cần nộp`,
               Icon: FileCheck2,
               iconClass:
@@ -296,7 +296,7 @@ async function StudentDashboardDataContent() {
             {
               href: '/student/exams',
               title: 'Phòng thi trực tuyến',
-              description: 'Làm bài thi trực tuyến, xem lịch sử điểm.',
+              description: 'Làm bài thi trắc nghiệm & tự luận trực tuyến, theo dõi thời gian thi.',
               footer: `${data.openExams.length} đề đang mở`,
               Icon: ClipboardList,
               iconClass:
@@ -306,7 +306,7 @@ async function StudentDashboardDataContent() {
             {
               href: '/student/results',
               title: 'Kết quả học tập',
-              description: 'Bảng điểm, lịch sử thi và điểm trung bình.',
+              description: 'Xem bảng điểm tổng hợp, lịch sử làm bài thi và điểm trung bình.',
               footer: `${data.attempts.length} bài đã nộp`,
               Icon: Trophy,
               iconClass:
@@ -322,10 +322,10 @@ async function StudentDashboardDataContent() {
                   >
                     <area.Icon className="size-5" />
                   </span>
-                  <h3 className="mt-4 flex items-start text-[15px] font-bold leading-snug text-slate-900 dark:text-white group-hover:text-primary dark:group-hover:text-[#60A5FA] min-h-[1.5rem]">
+                  <h3 className="mt-4 flex items-start text-[15px] font-bold leading-snug text-slate-900 dark:text-white group-hover:text-primary dark:group-hover:text-[#60A5FA] min-h-[2.5rem]">
                     {area.title}
                   </h3>
-                  <p className="mt-1.5 mb-5 text-sm leading-relaxed text-slate-600 dark:text-slate-400 line-clamp-2">
+                  <p className="mt-1.5 mb-5 text-sm leading-6 text-slate-600 dark:text-slate-400">
                     {area.description}
                   </p>
                 </div>

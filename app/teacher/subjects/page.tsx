@@ -184,9 +184,11 @@ export default async function TeacherSubjectsPage() {
                     <CardTitle className="mt-3 text-lg font-bold text-foreground">
                       {subject.name}
                     </CardTitle>
-                    <CardDescription className="line-clamp-2 min-h-[40px] text-xs leading-relaxed text-muted-foreground">
-                      {subject.description || 'Chưa có mô tả chi tiết cho môn học này.'}
-                    </CardDescription>
+                    <div className="min-h-[2.5rem]">
+                      <CardDescription className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">
+                        {subject.description || 'Chưa có mô tả chi tiết cho môn học này.'}
+                      </CardDescription>
+                    </div>
                   </CardHeader>
 
                   <CardContent className="space-y-4 pt-0 flex-1 flex flex-col justify-between">

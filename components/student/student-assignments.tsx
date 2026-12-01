@@ -27,11 +27,33 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { MathText } from '@/components/ui/math-text';
 import type { StudentAssignmentItem } from '@/lib/assignments';
+import type { StudentClass } from '@/lib/student-dashboard';
 import { submitAssignmentAction } from '@/app/teacher/classes/[classId]/assignments/actions';
 
 interface StudentAssignmentsProps {
   assignments: StudentAssignmentItem[];
+  classes?: StudentClass[];
   initialClassId?: string;
+}
+
+type ClassFilterOption = {
+  id: string;
+  name: string;
+  classCode?: string;
+  subjectName?: string;
+};
+
+function getSubjectName(subject: StudentClass['subject']): string {
+  if (!subject) return '';
+  if (Array.isArray(subject)) return subject[0]?.name ?? '';
+  return subject.name ?? '';
+}
+
+function formatClassDisplayLabel(cls?: ClassFilterOption): string {
+  if (!cls) return 'Lớp học đã chọn';
+  const codePart = cls.classCode ? ` (${cls.classCode})` : '';
+  const subjectPart = cls.subjectName ? ` · ${cls.subjectName}` : '';
+  return `${cls.name}${codePart}${subjectPart}`;
 }
 
 function formatDateTime(isoString: string) {
@@ -53,20 +75,45 @@ function formatFileSize(bytes: number | null) {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-export function StudentAssignments({ assignments, initialClassId }: StudentAssignmentsProps) {
+export function StudentAssignments({
+  assignments,
+  classes = [],
+  initialClassId,
+}: StudentAssignmentsProps) {
   const [filter, setFilter] = useState<'all' | 'pending' | 'submitted' | 'graded'>('all');
   const [selectedClassId, setSelectedClassId] = useState<string>(initialClassId || 'all');
   const [activeUploadId, setActiveUploadId] = useState<string | null>(null);
 
-  const uniqueClasses = useMemo(() => {
-    const map = new Map<string, string>();
-    assignments.forEach((a) => {
-      if (a.class_id && a.class_name) {
-        map.set(a.class_id, a.class_name);
+  const uniqueClasses = useMemo<ClassFilterOption[]>(() => {
+    const map = new Map<string, ClassFilterOption>();
+    // Ưu tiên nạp toàn bộ danh sách lớp sinh viên đang theo học (kể cả lớp chưa có bài tập)
+    classes.forEach((c) => {
+      if (c.id && c.name) {
+        map.set(c.id, {
+          id: c.id,
+          name: c.name,
+          classCode: c.class_code || undefined,
+          subjectName: getSubjectName(c.subject) || undefined,
+        });
       }
     });
-    return Array.from(map.entries()).map(([id, name]) => ({ id, name }));
-  }, [assignments]);
+    // Bổ sung thêm lớp từ danh sách bài tập nếu có
+    assignments.forEach((a) => {
+      if (a.class_id && a.class_name && !map.has(a.class_id)) {
+        map.set(a.class_id, {
+          id: a.class_id,
+          name: a.class_name,
+          subjectName: a.subject_name || undefined,
+        });
+      }
+    });
+    return Array.from(map.values());
+  }, [classes, assignments]);
+
+  const selectedClassInfo = useMemo(
+    () => (selectedClassId !== 'all' ? uniqueClasses.find((c) => c.id === selectedClassId) : undefined),
+    [uniqueClasses, selectedClassId],
+  );
 
   const filteredAssignments = useMemo(() => {
     return assignments.filter((a) => {
@@ -87,13 +134,13 @@ export function StudentAssignments({ assignments, initialClassId }: StudentAssig
 
   return (
     <div className="space-y-4">
-      {/* Banner đang lọc theo lớp học */}
+      {/* Banner đang lọc theo lớp học — luôn hiển thị tên lớp thân thiện, không bao giờ lộ UUID */}
       {selectedClassId !== 'all' && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-blue-200 dark:border-blue-900/60 bg-blue-50/70 dark:bg-blue-950/40 p-3.5 text-xs text-blue-900 dark:text-blue-200">
           <div className="flex items-center gap-2">
             <Layers className="size-4 text-blue-600 dark:text-blue-400" />
             <span>
-              Đang lọc bài tập theo lớp: <strong>{uniqueClasses.find((c) => c.id === selectedClassId)?.name || selectedClassId}</strong>
+              Đang lọc bài tập theo lớp: <strong>{formatClassDisplayLabel(selectedClassInfo)}</strong>
             </span>
           </div>
           <button
@@ -167,7 +214,7 @@ export function StudentAssignments({ assignments, initialClassId }: StudentAssig
                 <option value="all">Tất cả lớp ({uniqueClasses.length})</option>
                 {uniqueClasses.map((cls) => (
                   <option key={cls.id} value={cls.id}>
-                    {cls.name}
+                    {formatClassDisplayLabel(cls)}
                   </option>
                 ))}
               </select>

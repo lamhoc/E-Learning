@@ -954,3 +954,23 @@
   - [x] **Mục tiêu 2 (`/student/dashboard`)**: Gỡ nguyên nhân cắt nửa dòng ở 5 thẻ KHU VỰC HỌC TẬP: mô tả rút gọn ≤ 2 dòng, `text-sm leading-relaxed line-clamp-2` (không có max-h); tiêu đề 1 dòng cùng chiều cao; chân thẻ `mt-auto` thẳng hàng; lưới `items-stretch`, `p-4 xl:p-5`.
   - [x] **Mục tiêu 3**: Quét `line-clamp-*` kết hợp `max-h`/`h-*` cứng toàn web (`/student`, `/teacher`, `/admin`); bổ sung `leading-relaxed` ở các thẻ clamp có line-height chặt.
   - [x] **Mục tiêu 4 (Nghiệm thu)**: `npx tsc --noEmit` + `npm run build` 0 lỗi; local commit, TUYỆT ĐỐI không `git push`; cập nhật commit hash cạnh Phase 84.
+
+- [x] **Phase 85**: Sửa lỗi Server/Client `normalizeMathInput()`, hoàn thiện đồng bộ bảng & Email Giảng viên (`/admin/teacher-access`), sửa hiển thị UUID lớp học (`/student/assignments` & toàn web) và sửa triệt để lỗi cắt chữ tại "Khu vực học tập" (`/student/dashboard`):
+  - [x] **Mục tiêu 1 (Tách `lib/math-utils.ts` isomorphic & chống gọi hàm từ `'use client'` ở Server)**:
+    + Tạo `lib/math-utils.ts` (không có `'use client'`) chứa toàn bộ hàm chuẩn hóa văn bản & LaTeX thuần túy (`normalizeMathInput`, `repairLatexAndText`, `stripLeadingQuestionPrefix`, `decodeHtmlEntities`, `cleanInternalConfigTags`, `cleanExtractedText`, `parseSegments`).
+    + Cho `lib/math-normalize.ts` re-export từ `lib/math-utils.ts` để tương thích ngược; gỡ bỏ re-export hàm tiện ích khỏi `components/ui/math-text.tsx` (`'use client'`) và chuyển toàn bộ import helper sang `@/lib/math-utils` để khóa chết lỗi runtime ở mức compile-time.
+    + Quét toàn bộ dự án (`app/**`, `lib/**`) đảm bảo 0 file Server/API/Server Action import hàm tiện ích từ file `'use client'`.
+  - [x] **Mục tiêu 2 (Hoàn thiện đồng bộ `/admin/teacher-access` theo chuẩn `/admin/student-management`)**:
+    + Nâng cấp `lib/admin-teachers.ts`: duyệt đủ 100% `teacherIds` (không bỏ sót giáo viên thiếu dòng `profiles`), đối chiếu thêm `teacher_applications` để đảm bảo 100% giảng viên hiển thị đầy đủ Email/Gmail.
+    + Hỗ trợ chọn tab ban đầu phù hợp theo `searchParams` (`success`/`error`) trên `app/admin/teacher-access/teacher-access-client.tsx` & `page.tsx`, đảm bảo 4 thẻ KPI lớn, 3 tab, bộ lọc Pill, ô tìm kiếm, cột Email + Môn phụ trách + Ngày tạo + Trạng thái + nút Phân môn / Khóa-Mở khóa đồng bộ 100% Light/Dark Mode và Mobile.
+  - [x] **Mục tiêu 3 (Sửa lỗi lộ UUID lớp học thành tên lớp thân thiện toàn web)**:
+    + `app/student/assignments/page.tsx` + `components/student/student-assignments.tsx`: truyền `classes={data.classes}`, hiển thị `[Tên lớp] ([Mã lớp]) · [Tên môn học]`, fallback `"Lớp học đã chọn"` (tuyệt đối không in UUID thô).
+    + `components/teacher/teacher-assignments-client.tsx` & `components/teacher/teacher-materials-client.tsx`: hiển thị tên lớp kèm mã lớp & môn học, fallback `"Lớp học đã chọn"`.
+    + `app/teacher/exams/[examId]/page.tsx`: xóa `${examId}` UUID khỏi metadata description.
+  - [x] **Mục tiêu 4 (Sửa triệt để lỗi cắt ngang nửa dòng chữ 5 thẻ "KHU VỰC HỌC TẬP" & rà soát `line-clamp` + `min-h`)**:
+    + `app/student/dashboard/page.tsx`: gỡ bỏ hoàn toàn `line-clamp-2` / `max-h` cứng đè lên `<p>` mô tả ở 5 thẻ Khu vực học tập, cập nhật 5 mô tả ngắn gọn tự nhiên trong 2 dòng với `text-sm leading-6 text-slate-600 dark:text-slate-400`, giữ 5 thẻ cao bằng nhau và chân thẻ thẳng hàng tuyệt đối.
+    + Sửa các thẻ dùng `line-clamp-2` chung phần tử với `min-h-[...]` gây nguy cơ lộ nửa dòng 3 (`app/teacher/subjects/page.tsx`, `components/teacher/teacher-assignments-client.tsx`).
+  - [x] **Mục tiêu 5 (Kiểm thử thực tế, nghiệm thu & local commit)**:
+    + Chạy script kiểm thử bóc tách DOCX/PDF + `normalizeMathInput()` trực tiếp phía Node/Server (0 lỗi Server/Client boundary), kiểm tra audit 0 import client-in-server và 0 UUID leak.
+    + Chạy `npx tsc --noEmit` và `npm run build` đạt 0 lỗi.
+    + Tạo local commit an toàn (TUYỆT ĐỐI không `git push`) và cập nhật mã commit hash cạnh Phase 85.

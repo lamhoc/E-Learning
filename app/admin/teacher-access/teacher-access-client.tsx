@@ -63,6 +63,7 @@ export function TeacherAccessClient({
   subjects,
   assignments,
   pendingCount,
+  initialTab = 'accounts',
   classesSlot,
   applicationsSlot,
 }: {
@@ -70,10 +71,11 @@ export function TeacherAccessClient({
   subjects: AcademicSubject[];
   assignments: AcademicAssignment[];
   pendingCount: number;
+  initialTab?: TabValue;
   classesSlot: ReactNode;
   applicationsSlot: ReactNode;
 }) {
-  const [tab, setTab] = useState<TabValue>('accounts');
+  const [tab, setTab] = useState<TabValue>(initialTab);
   const [searchTerm, setSearchTerm] = useState('');
   const deferredSearchTerm = useDeferredValue(searchTerm);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');

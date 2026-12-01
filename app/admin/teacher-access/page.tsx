@@ -422,6 +422,17 @@ export default async function TeacherAccessAdminPage({
         subjects={academicSubjects}
         assignments={academicAssignments}
         pendingCount={pendingApplications.length}
+        initialTab={
+          params.success === 'approved' || params.success === 'rejected'
+            ? 'applications'
+            : params.success === 'assignment-saved' ||
+                params.success === 'assignment-removed' ||
+                params.success === 'class-assigned' ||
+                params.error?.startsWith('assignment-') ||
+                params.error?.startsWith('class-assignment-')
+              ? 'subjects'
+              : 'accounts'
+        }
         classesSlot={<AcademicClassesPanel classes={academicClasses} />}
         applicationsSlot={applicationsSlot}
       />

@@ -28,7 +28,8 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
-import { MathText, stripLeadingQuestionPrefix } from '@/components/ui/math-text';
+import { MathText } from '@/components/ui/math-text';
+import { stripLeadingQuestionPrefix } from '@/lib/math-utils';
 import {
   AlertDialog,
   AlertDialogAction,

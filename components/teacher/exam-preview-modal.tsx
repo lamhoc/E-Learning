@@ -14,7 +14,8 @@ import {
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { MathText, stripLeadingQuestionPrefix } from '@/components/ui/math-text';
+import { MathText } from '@/components/ui/math-text';
+import { stripLeadingQuestionPrefix } from '@/lib/math-utils';
 import type { BankQuestion } from '@/lib/question-bank';
 
 type ExamPreviewModalProps = {

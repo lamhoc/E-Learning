@@ -7,7 +7,7 @@ import {
   decodeHtmlEntities,
   cleanInternalConfigTags,
   normalizeMathInput,
-} from '@/components/ui/math-text';
+} from '@/lib/math-utils';
 import { convertMarkdownTablesToLines } from '@/lib/anti-table-processor';
 import { balanceStreamingDelimiters } from '@/lib/ai-continuation';
 

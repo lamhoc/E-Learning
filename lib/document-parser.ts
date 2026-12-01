@@ -5,7 +5,7 @@ import mammoth from 'mammoth';
 import { extractText as extractPdfText } from 'unpdf';
 import { callAiChatCompletion } from '@/lib/ai-provider';
 import { parseAiJsonSafely } from '@/lib/ai-question-generator';
-import { normalizeMathInput } from '@/lib/math-normalize';
+import { normalizeMathInput } from '@/lib/math-utils';
 
 export type ParsedQuestionItem = {
   tempId: string;

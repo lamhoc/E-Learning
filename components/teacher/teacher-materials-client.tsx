@@ -325,23 +325,29 @@ export function TeacherMaterialsClient({
       </div>
 
       {/* ── BANNER ĐANG LỌC THEO LỚP ── */}
-      {selectedClassId !== 'all' && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-blue-200 dark:border-blue-900/60 bg-blue-50/70 dark:bg-blue-950/40 p-3.5 text-xs text-blue-900 dark:text-blue-200">
-          <div className="flex items-center gap-2">
-            <Layers className="size-4 text-blue-600 dark:text-blue-400" />
-            <span>
-              Đang lọc theo lớp: <strong>{classes.find((c) => c.id === selectedClassId)?.name || selectedClassId}</strong>
-            </span>
+      {selectedClassId !== 'all' && (() => {
+        const matchedClass = classes.find((c) => c.id === selectedClassId);
+        const classDisplayLabel = matchedClass
+          ? `${matchedClass.name}${matchedClass.class_code ? ` (${matchedClass.class_code})` : ''}${matchedClass.subject_name ? ` · ${matchedClass.subject_name}` : ''}`
+          : 'Lớp học đã chọn';
+        return (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-blue-200 dark:border-blue-900/60 bg-blue-50/70 dark:bg-blue-950/40 p-3.5 text-xs text-blue-900 dark:text-blue-200">
+            <div className="flex items-center gap-2">
+              <Layers className="size-4 text-blue-600 dark:text-blue-400" />
+              <span>
+                Đang lọc tài liệu theo lớp: <strong>{classDisplayLabel}</strong>
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSelectedClassId('all')}
+              className="rounded-lg bg-white dark:bg-slate-800 border border-blue-300 dark:border-blue-700 px-3 py-1 text-xs font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-slate-700 transition"
+            >
+              Xem tất cả các lớp
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={() => setSelectedClassId('all')}
-            className="rounded-lg bg-white dark:bg-slate-800 border border-blue-300 dark:border-blue-700 px-3 py-1 text-xs font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-slate-700 transition"
-          >
-            Xem tất cả các lớp
-          </button>
-        </div>
-      )}
+        );
+      })()}
 
       {/* ── 3. DANH SÁCH LỌC THEO TUẦN ── */}
       {availableWeeks.length > 0 && (

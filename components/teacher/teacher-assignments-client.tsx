@@ -345,23 +345,29 @@ export function TeacherAssignmentsClient({
       </div>
 
       {/* ── BANNER ĐANG LỌC THEO LỚP ── */}
-      {selectedClassId !== 'all' && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-blue-200 dark:border-blue-900/60 bg-blue-50/70 dark:bg-blue-950/40 p-3.5 text-xs text-blue-900 dark:text-blue-200">
-          <div className="flex items-center gap-2">
-            <Layers className="size-4 text-blue-600 dark:text-blue-400" />
-            <span>
-              Đang lọc theo lớp: <strong>{classes.find((c) => c.id === selectedClassId)?.name || selectedClassId}</strong>
-            </span>
+      {selectedClassId !== 'all' && (() => {
+        const matchedClass = classes.find((c) => c.id === selectedClassId);
+        const classDisplayLabel = matchedClass
+          ? `${matchedClass.name}${matchedClass.class_code ? ` (${matchedClass.class_code})` : ''}${matchedClass.subject_name ? ` · ${matchedClass.subject_name}` : ''}`
+          : 'Lớp học đã chọn';
+        return (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-blue-200 dark:border-blue-900/60 bg-blue-50/70 dark:bg-blue-950/40 p-3.5 text-xs text-blue-900 dark:text-blue-200">
+            <div className="flex items-center gap-2">
+              <Layers className="size-4 text-blue-600 dark:text-blue-400" />
+              <span>
+                Đang lọc bài tập theo lớp: <strong>{classDisplayLabel}</strong>
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSelectedClassId('all')}
+              className="rounded-lg bg-white dark:bg-slate-800 border border-blue-300 dark:border-blue-700 px-3 py-1 text-xs font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-slate-700 transition"
+            >
+              Xem tất cả các lớp
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={() => setSelectedClassId('all')}
-            className="rounded-lg bg-white dark:bg-slate-800 border border-blue-300 dark:border-blue-700 px-3 py-1 text-xs font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-slate-700 transition"
-          >
-            Xem tất cả các lớp
-          </button>
-        </div>
-      )}
+        );
+      })()}
 
       {/* ── 3. DANH SÁCH BÀI TẬP ĐÃ GIAO ── */}
       {filteredAssignments.length === 0 ? (
@@ -401,15 +407,19 @@ export function TeacherAssignmentsClient({
 
                   {/* Title & Description */}
                   <div>
-                    <h3 className="text-base font-bold text-slate-900 dark:text-white line-clamp-2 min-h-[3rem]">
-                      {a.title}
-                    </h3>
-                    <div className="mt-1 text-xs text-slate-500 dark:text-slate-400 line-clamp-2 min-h-[2.5rem] leading-relaxed">
-                      {a.description ? (
-                        <MathText content={a.description} />
-                      ) : (
-                        'Không có mô tả chi tiết cho bài tập này.'
-                      )}
+                    <div className="min-h-[3rem]">
+                      <h3 className="text-base font-bold text-slate-900 dark:text-white line-clamp-2">
+                        {a.title}
+                      </h3>
+                    </div>
+                    <div className="mt-1 min-h-[2.5rem]">
+                      <div className="text-xs text-slate-500 dark:text-slate-400 line-clamp-2 leading-relaxed">
+                        {a.description ? (
+                          <MathText content={a.description} />
+                        ) : (
+                          'Không có mô tả chi tiết cho bài tập này.'
+                        )}
+                      </div>
                     </div>
                   </div>
 

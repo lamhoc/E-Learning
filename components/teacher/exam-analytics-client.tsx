@@ -35,7 +35,8 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { MathText, stripLeadingQuestionPrefix } from '@/components/ui/math-text';
+import { MathText } from '@/components/ui/math-text';
+import { stripLeadingQuestionPrefix } from '@/lib/math-utils';
 // Code splitting: Recharts (nang) chi tai khi trang phan tich can ve bieu do.
 const ExamScoreChart = dynamic(
   () => import('@/components/teacher/exam-score-chart').then((m) => m.ExamScoreChart),

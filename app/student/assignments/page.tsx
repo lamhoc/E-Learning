@@ -84,7 +84,11 @@ export default async function StudentAssignmentsPage({
             
           </section>
 
-          <StudentAssignments assignments={data.assignments} initialClassId={classId} />
+          <StudentAssignments
+            assignments={data.assignments}
+            classes={data.classes}
+            initialClassId={classId}
+          />
         </div>
       </div>
     </div>

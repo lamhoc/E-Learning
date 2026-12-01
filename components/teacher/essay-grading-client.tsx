@@ -37,7 +37,8 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { MathText, stripLeadingQuestionPrefix } from '@/components/ui/math-text';
+import { MathText } from '@/components/ui/math-text';
+import { stripLeadingQuestionPrefix } from '@/lib/math-utils';
 import type { EssayQuestionGradingItem, TeacherGradingPageData } from '@/lib/teacher-grading';
 
 type EssayGradingClientProps = {

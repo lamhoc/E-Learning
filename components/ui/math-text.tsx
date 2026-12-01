@@ -3,25 +3,7 @@
 import React, { useMemo } from 'react';
 import katex from 'katex';
 import { cn } from '@/lib/utils';
-import {
-  cleanInternalConfigTags,
-  decodeHtmlEntities,
-  normalizeMathInput,
-  parseSegments,
-  stripLeadingQuestionPrefix,
-  type Segment,
-} from '@/lib/math-normalize';
-import { repairLatexAndText } from '@/lib/latex-repair';
-
-export {
-  cleanInternalConfigTags,
-  decodeHtmlEntities,
-  normalizeMathInput,
-  parseSegments,
-  repairLatexAndText,
-  stripLeadingQuestionPrefix,
-  type Segment,
-};
+import { parseSegments } from '@/lib/math-utils';
 
 export type MathTextProps = {
   content?: string | null;
