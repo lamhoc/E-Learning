@@ -114,9 +114,15 @@ export function isTextIncomplete(
     return true;
   }
 
-  // 4. Kiểm tra dấu ngoặc mở mà chưa đóng ở cuối văn bản
+  // 4. Kiểm tra dấu ngoặc/nháy mở mà chưa đóng ở cuối dòng cuối cùng (như "...chính sách “đổi mới” (1986")
   const lastLine = trimmed.split('\n').pop()?.trim() || '';
+  const unclosedParenInLastLine =
+    (lastLine.match(/\(/g)?.length ?? 0) > (lastLine.match(/\)/g)?.length ?? 0);
+  const unclosedCurlyQuoteInLastLine =
+    (lastLine.match(/“/g)?.length ?? 0) > (lastLine.match(/”/g)?.length ?? 0);
   if (
+    unclosedParenInLastLine ||
+    unclosedCurlyQuoteInLastLine ||
     lastLine.endsWith('(') ||
     lastLine.endsWith('[') ||
     lastLine.endsWith('{') ||
@@ -135,12 +141,16 @@ export function isTextIncomplete(
     return true;
   }
 
-  // 5. Kiểm tra ký tự kết thúc: Nếu kết thúc bằng một từ dở dang không có dấu ngắt câu
-  // Các ký tự kết thúc trọn vẹn: '.', '!', '?', '…', '...', '"', '”', ')', ']', '}', '`', '$', '\n'
-  const validPunctuation = /[.!?…"'”\)\]\}`$]$/;
+  // 5. Kiểm tra ký tự kết thúc: Nếu kết thúc bằng từ dở dang không có dấu kết thúc hợp lệ
+  // Bổ sung nhận diện Markdown bold `*`, ngoặc kép `»`, emoji để không báo nhầm bài hoàn chỉnh là bị cắt cụt
+  const validPunctuation = /[.!?…"'”*)\]\}`$»\u{1F300}-\u{1FAFF}]$/u;
+  const isNormalStop =
+    typeof finishReason === 'string' &&
+    ['stop', 'end_turn', 'stop_sequence'].includes(finishReason.toLowerCase());
+
   if (!validPunctuation.test(trimmed)) {
-    // Nếu dòng cuối cùng dài hơn 15 ký tự và không kết thúc bằng dấu ngắt câu hợp lệ
-    if (lastLine.length > 15) {
+    // Nếu provider đã xác nhận dừng tự nhiên (`stop`) thì chỉ xem là cắt cụt khi dòng cuối bị đứt giữa chừng (quá dài & không phải tiêu đề/gạch đầu dòng ngắn)
+    if (!isNormalStop && lastLine.length > 25 && trimmed.length > 350) {
       return true;
     }
   }

@@ -988,3 +988,21 @@
     + Sửa triệt để toàn bộ bug phát hiện được (giữ nguyên tính năng ổn định).
     + Chạy `npx tsc --noEmit`, `npm run lint`, `npm run build` đạt chuẩn 0 lỗi.
     + Tạo local commit an toàn (TUYỆT ĐỐI không `git push`), ghi nhận commit hash cạnh Phase 86 và xuất báo cáo bảng QA chi tiết.
+
+- [x] **Phase 87**: Nâng cấp toàn diện Gia sư AI ở cả giao diện Học sinh (`/student/ai-tutor`) và Giảng viên (`/teacher/ai-tutor`) — chấm dứt lỗi kết nối `400/429/timeout` & hoàn thiện UX chuẩn Gemini / ChatGPT:
+  - [x] **Mục tiêu 1 (`lib/ai-provider.ts` & `lib/ai-continuation.ts`)**:
+    + Nâng cấp `sanitizeChatHistory`: cắt sạch mọi tin `assistant` đứng trước tin `user` đầu tiên (lời chào), lọc tin báo lỗi cũ, gộp tin trùng vai trò, giới hạn sliding window tối đa **8 tin nhắn gần nhất** (tổng dưới **8.000 ký tự**) chống 429 TPM ở lượt 2–4.
+    + Thiết lập trần `max_tokens` an toàn theo từng model (`gemini-2.5/2.0-flash`: `4096`, `llama-3.3-70b` / `llama-4-scout` / `qwen3-32b`: `4096`, `llama-3.1-8b-instant`: `2048`, Free Gateway: không ép `max_tokens` lớn).
+    + Xoay vòng đa cổng nhanh (`AbortController` timeout 10s mỗi lượt thử cho Gemini/Groq; Free Gateway đa endpoint POST `text.pollinations.ai/openai` + GET fallback rút gọn `< 1.500` ký tự chống 414).
+    + Tinh chỉnh `isTextIncomplete` tránh false-positive trên câu trả lời hoàn chỉnh (Markdown bold `**`, tiêu đề/kịch bản/gạch đầu dòng), chỉ trả `isTruncated: true` khi thực sự chạm giới hạn độ dài hoặc bị cắt dở.
+  - [x] **Mục tiêu 2 (`app/api/chat-ai/route.ts` & `app/api/chat/route.ts`)**:
+    + Đảm bảo `export const maxDuration = 60;` và `export const dynamic = 'force-dynamic';`.
+    + Nâng cấp System Prompt đa năng chuẩn Gemini/ChatGPT cho cả Học sinh & Giảng viên: trả lời tự nhiên, hữu ích mọi chủ đề (học tập, lập trình, giáo án, rubric thang 10, kịch bản thuyết trình, đời sống, game/giải trí...), tuyệt đối không từ chối câu hỏi ngoài SGK, không xuất bảng Markdown khi tạo câu hỏi/kịch bản/giải bài, dùng KaTeX `$...$` / `$$...$$`.
+    + Áp dụng `max_tokens: 4096` + `requestTimeoutMs: 10000` (fast failover), trả chính xác cờ `isTruncated` về client.
+  - [x] **Mục tiêu 3 (`components/chat/ai-tutor-workspace.tsx`, `/student/ai-tutor`, `/teacher/ai-tutor`)**:
+    + Xây dựng bộ component dùng chung `<AiTutorWorkspace />` cho cả Học sinh và Giảng viên (đồng bộ Light/Dark Mode `#09111E`/`#111C2D` & Mobile `360px+`).
+    + Tách hoàn toàn lời chào khỏi mảng `messages` gửi lên API; xóa nút `"▶ Tiếp tục viết phần còn lại"` khỏi lời chào và câu trả lời hoàn chỉnh — **CHỈ** hiển thị khi `msg.isTruncated === true`.
+    + Nâng cấp thanh công cụ tin nhắn: nút `Sao chép` -> `✓ Đã sao chép` (2s), nút `🔄 Thử gửi lại` xóa bong bóng lỗi cũ và giữ nguyên câu hỏi user không trùng lặp, trạng thái `Gia sư AI đang suy nghĩ...` kèm khóa nút Gửi chống bấm đúp.
+  - [x] **Mục tiêu 4 (Kiểm thử thực tế & Nghiệm thu)**:
+    + Live test trực tiếp 4 lượt hội thoại liên tiếp (Kịch bản biến đổi khí hậu -> Kịch bản game Pet Simulator 99 -> Giải phương trình $2x^2 - 5x + 2 = 0$ -> Tóm tắt ý chính kịch bản lượt 2 thành 5 gạch đầu dòng): 4/4 thành công ngay lượt đầu, nhớ ngữ cảnh, `isTruncated === false`.
+    + Chạy `npx tsc --noEmit` và `npm run build` đạt **0 lỗi**; tạo local commit an toàn (TUYỆT ĐỐI không `git push`) và ghi nhận commit hash cạnh Phase 87.
