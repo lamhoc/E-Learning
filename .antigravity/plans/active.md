@@ -955,7 +955,7 @@
   - [x] **Mục tiêu 3**: Quét `line-clamp-*` kết hợp `max-h`/`h-*` cứng toàn web (`/student`, `/teacher`, `/admin`); bổ sung `leading-relaxed` ở các thẻ clamp có line-height chặt.
   - [x] **Mục tiêu 4 (Nghiệm thu)**: `npx tsc --noEmit` + `npm run build` 0 lỗi; local commit, TUYỆT ĐỐI không `git push`; cập nhật commit hash cạnh Phase 84.
 
-- [x] **Phase 85**: Sửa lỗi Server/Client `normalizeMathInput()`, hoàn thiện đồng bộ bảng & Email Giảng viên (`/admin/teacher-access`), sửa hiển thị UUID lớp học (`/student/assignments` & toàn web) và sửa triệt để lỗi cắt chữ tại "Khu vực học tập" (`/student/dashboard`):
+- [x] **Phase 85 (Commit 2a2a959)**: Sửa lỗi Server/Client `normalizeMathInput()`, hoàn thiện đồng bộ bảng & Email Giảng viên (`/admin/teacher-access`), sửa hiển thị UUID lớp học (`/student/assignments` & toàn web) và sửa triệt để lỗi cắt chữ tại "Khu vực học tập" (`/student/dashboard`):
   - [x] **Mục tiêu 1 (Tách `lib/math-utils.ts` isomorphic & chống gọi hàm từ `'use client'` ở Server)**:
     + Tạo `lib/math-utils.ts` (không có `'use client'`) chứa toàn bộ hàm chuẩn hóa văn bản & LaTeX thuần túy (`normalizeMathInput`, `repairLatexAndText`, `stripLeadingQuestionPrefix`, `decodeHtmlEntities`, `cleanInternalConfigTags`, `cleanExtractedText`, `parseSegments`).
     + Cho `lib/math-normalize.ts` re-export từ `lib/math-utils.ts` để tương thích ngược; gỡ bỏ re-export hàm tiện ích khỏi `components/ui/math-text.tsx` (`'use client'`) và chuyển toàn bộ import helper sang `@/lib/math-utils` để khóa chết lỗi runtime ở mức compile-time.
