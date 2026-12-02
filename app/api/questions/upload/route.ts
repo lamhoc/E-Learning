@@ -13,6 +13,9 @@ import {
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
+
+const UUID_RE = /^[0-9a-f-]{36}$/i;
 
 export async function POST(req: NextRequest) {
   try {
@@ -65,7 +68,7 @@ export async function POST(req: NextRequest) {
     }
 
     let subjectName = '';
-    if (subjectId) {
+    if (subjectId && UUID_RE.test(subjectId)) {
       const subjectRepo = await getRepo(SubjectSchema);
       const subject = await subjectRepo.findOne({ where: { id: subjectId } });
       if (subject) {

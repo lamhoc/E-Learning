@@ -3,7 +3,8 @@
 import React, { useMemo, useState } from 'react';
 import katex from 'katex';
 import { Check, Copy } from 'lucide-react';
-import { MathText, normalizeMathInput } from '@/components/ui/math-text';
+import { MathText } from '@/components/ui/math-text';
+import { normalizeMathInput } from '@/lib/math-utils';
 
 type ChatMessageContentProps = {
   content?: string | null;

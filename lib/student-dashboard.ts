@@ -1,14 +1,12 @@
 import 'server-only';
 
-import { In, Not } from 'typeorm';
+import { In } from 'typeorm';
 import { requireRole } from '@/lib/auth-cache';
 import { getRepo } from '@/lib/db/data-source';
 import {
-  AttemptResultSchema,
   ClassMaterialSchema,
   ClassMembershipSchema,
   ClassSchema,
-  ExamAttemptSchema,
   ExamClassSchema,
   ExamSchema,
   NotificationSchema,
@@ -24,6 +22,13 @@ import {
   isAutoGradeEssay,
   isShowAnswersAfterSubmit,
 } from '@/lib/exam-auto-grade';
+import {
+  createEmptyStudentResultsSummary,
+  getStudentResultsSummary,
+  type ExamFinalSummary,
+  type ExamResultRecord,
+  type StudentResultsStats,
+} from '@/lib/student-results';
 
 type Related<T> = T | T[] | null;
 
@@ -76,7 +81,14 @@ export type StudentDashboardData = {
   materials: ClassMaterialItem[];
   assignments: StudentAssignmentItem[];
   openExams: StudentExam[];
+  /** Tương thích ngược — ánh xạ trực tiếp từ Single Source of Truth `examResults` */
   attempts: StudentAttempt[];
+  /** Danh sách đầy đủ lượt thi đã nộp từ `getStudentResultsSummary` */
+  examResults: ExamResultRecord[];
+  /** Tiến độ & điểm chính thức của từng đề thi theo `examId` */
+  examProgressByExamId: Record<string, ExamFinalSummary>;
+  /** 4 chỉ số KPI thống nhất với `/student/results` */
+  resultsStats: StudentResultsStats;
   submittedAttemptCount: number;
   notifications: StudentNotification[];
   hasDataError: boolean;
@@ -93,8 +105,6 @@ export async function getStudentDashboardData(): Promise<StudentDashboardData> {
       subjectRepo,
       examClassRepo,
       examRepo,
-      attemptRepo,
-      resultRepo,
       notifRepo,
       materialRepo,
     ] = await Promise.all([
@@ -104,32 +114,15 @@ export async function getStudentDashboardData(): Promise<StudentDashboardData> {
       getRepo(SubjectSchema),
       getRepo(ExamClassSchema),
       getRepo(ExamSchema),
-      getRepo(ExamAttemptSchema),
-      getRepo(AttemptResultSchema),
       getRepo(NotificationSchema),
       getRepo(ClassMaterialSchema),
     ]);
 
-    const [
-      profile,
-      memberships,
-      recentAttempts,
-      submittedAttemptCount,
-      notifications,
-      assignments,
-    ] = await Promise.all([
+    const [profile, memberships, notifications, assignments, resultsSummary] = await Promise.all([
       profileRepo.findOne({ where: { id: user.id } }),
       membershipRepo.find({
         where: { student_id: user.id },
         order: { enrolled_at: 'DESC' },
-      }),
-      attemptRepo.find({
-        where: { student_id: user.id },
-        order: { started_at: 'DESC' },
-        take: 10,
-      }),
-      attemptRepo.count({
-        where: { student_id: user.id, status: Not('in_progress') },
       }),
       notifRepo.find({
         where: { user_id: user.id },
@@ -137,6 +130,7 @@ export async function getStudentDashboardData(): Promise<StudentDashboardData> {
         take: 5,
       }),
       getStudentAssignments(user.id),
+      getStudentResultsSummary(user.id),
     ]);
 
     const enrolledClassIds = memberships.map((m) => m.class_id);
@@ -162,15 +156,10 @@ export async function getStudentDashboardData(): Promise<StudentDashboardData> {
       .filter((c): c is NonNullable<typeof c> => Boolean(c && !c.archived_at));
 
     const allowedExamIds = Array.from(new Set(examClassLinks.map((ec) => ec.exam_id)));
-    const attemptExamIds = Array.from(new Set(recentAttempts.map((a) => a.exam_id)));
-    const allExamIds = Array.from(new Set([...allowedExamIds, ...attemptExamIds]));
-
-    const [allExams, attemptResults] = await Promise.all([
-      allExamIds.length > 0 ? examRepo.find({ where: { id: In(allExamIds) } }) : Promise.resolve([]),
-      recentAttempts.length > 0
-        ? resultRepo.find({ where: { attempt_id: In(recentAttempts.map((a) => a.id)) } })
-        : Promise.resolve([]),
-    ]);
+    const allExams =
+      allowedExamIds.length > 0
+        ? await examRepo.find({ where: { id: In(allowedExamIds) } })
+        : [];
 
     const subjectIds = Array.from(
       new Set([
@@ -183,7 +172,6 @@ export async function getStudentDashboardData(): Promise<StudentDashboardData> {
 
     const subjectMap = new Map(subjects.map((s) => [s.id, s]));
     const examMap = new Map(allExams.map((e) => [e.id, e]));
-    const resultMap = new Map(attemptResults.map((r) => [r.attempt_id, r]));
 
     const classes: StudentClass[] = activeClasses.map((c) => ({
       id: c.id,
@@ -240,38 +228,23 @@ export async function getStudentDashboardData(): Promise<StudentDashboardData> {
       createdAt: row.created_at,
     }));
 
-    const attempts: StudentAttempt[] = recentAttempts
-      .filter((att) => att.status !== 'in_progress' || Boolean(att.submitted_at))
-      .slice(0, 8)
-      .map((att) => {
-        const exam = examMap.get(att.exam_id);
-        const resultObj = resultMap.get(att.id);
-        const totalScoreNum =
-          resultObj && resultObj.total_score !== null && Number.isFinite(Number(resultObj.total_score))
-            ? Math.round(Number(resultObj.total_score) * 100) / 100
-            : null;
-
-        return {
-          id: att.id,
-          exam_id: att.exam_id,
-          attempt_no: att.attempt_no,
-          started_at: att.started_at,
-          submitted_at: att.submitted_at,
-          status: att.status,
-          exam: exam
-            ? {
-                title: exam.title,
-                subject: subjectMap.has(exam.subject_id)
-                  ? { name: subjectMap.get(exam.subject_id)!.name }
-                  : null,
-              }
-            : null,
-          result:
-            totalScoreNum !== null
-              ? { total_score: totalScoreNum, released_at: resultObj?.released_at ?? null }
-              : null,
-        };
-      });
+    // Ánh xạ đồng nhất từ nguồn duy nhất resultsSummary.examAttempts (KHÔNG cắt 8)
+    const attempts: StudentAttempt[] = resultsSummary.examAttempts.map((item) => ({
+      id: item.id,
+      exam_id: item.examId,
+      attempt_no: item.attemptNo,
+      started_at: item.startedAt,
+      submitted_at: item.submittedAt,
+      status: item.status,
+      exam: {
+        title: item.examTitle,
+        subject: { name: item.subjectName },
+      },
+      result:
+        item.totalScore !== null
+          ? { total_score: item.totalScore, released_at: item.releasedAt }
+          : null,
+    }));
 
     return {
       studentId: user.id,
@@ -282,7 +255,10 @@ export async function getStudentDashboardData(): Promise<StudentDashboardData> {
       assignments,
       openExams,
       attempts,
-      submittedAttemptCount,
+      examResults: resultsSummary.examAttempts,
+      examProgressByExamId: resultsSummary.examProgressByExamId,
+      resultsStats: resultsSummary.stats,
+      submittedAttemptCount: resultsSummary.stats.totalAttemptCount,
       notifications: notifications.map((n) => ({
         id: n.id,
         title: n.title,
@@ -290,10 +266,11 @@ export async function getStudentDashboardData(): Promise<StudentDashboardData> {
         created_at: n.created_at,
         read_at: n.read_at,
       })),
-      hasDataError: false,
+      hasDataError: resultsSummary.hasError,
     };
   } catch (err) {
     console.error('getStudentDashboardData error:', err);
+    const emptyResults = createEmptyStudentResultsSummary('Không thể tải dữ liệu bảng điều khiển.');
     return {
       studentId: user.id,
       studentName: user.email || 'Sinh viên',
@@ -303,6 +280,9 @@ export async function getStudentDashboardData(): Promise<StudentDashboardData> {
       assignments: [],
       openExams: [],
       attempts: [],
+      examResults: [],
+      examProgressByExamId: {},
+      resultsStats: emptyResults.stats,
       submittedAttemptCount: 0,
       notifications: [],
       hasDataError: true,

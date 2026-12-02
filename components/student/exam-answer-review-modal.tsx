@@ -19,7 +19,8 @@ import {
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { MathText, stripLeadingQuestionPrefix } from '@/components/ui/math-text';
+import { MathText } from '@/components/ui/math-text';
+import { stripLeadingQuestionPrefix } from '@/lib/math-utils';
 import { fetchAttemptReviewAction } from '@/app/student/exams/[examId]/review-action';
 import type { AttemptReviewData, AttemptReviewQuestion } from '@/lib/student-exam-review';
 

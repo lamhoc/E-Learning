@@ -29,8 +29,7 @@ export default async function ClassRosterPage({ params }: ClassRosterPageProps) 
   const canManage = await isClassStaff(user.id, role, classId);
   if (!canManage) redirect('/teacher/classes');
 
-  let rosterErrorCode: string | null = null;
-  const [subject, teacher, rosterRows] = await Promise.all([
+  const [subject, teacher, rosterOutcome] = await Promise.all([
     ds.getRepository(SubjectSchema).findOne({
       select: { name: true, code: true },
       where: { id: classItem.subject_id },
@@ -39,12 +38,15 @@ export default async function ClassRosterPage({ params }: ClassRosterPageProps) 
       select: { full_name: true },
       where: { id: classItem.teacher_id },
     }),
-    listClassRoster(classId).catch((err) => {
-      console.error('Could not load class roster:', err);
-      rosterErrorCode = 'SQL_ERROR';
-      return [];
-    }),
+    listClassRoster(classId)
+      .then((rows) => ({ rows, errorCode: null as string | null }))
+      .catch((err) => {
+        console.error('Could not load class roster:', err);
+        return { rows: [] as Awaited<ReturnType<typeof listClassRoster>>, errorCode: 'SQL_ERROR' };
+      }),
   ]);
+  const rosterRows = rosterOutcome.rows;
+  const rosterErrorCode = rosterOutcome.errorCode;
 
   const students: ClassRosterStudent[] = rosterRows.map((student) => ({
     id: student.student_id,

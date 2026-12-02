@@ -186,9 +186,11 @@ export default async function TeacherClassesPage() {
                         </Badge>
                       </div>
 
-                      <CardTitle className="mt-3 text-base font-bold text-slate-900 dark:text-white group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors line-clamp-2 min-h-[3rem]">
-                        {cls.name}
-                      </CardTitle>
+                      <div className="mt-3 min-h-[3rem]">
+                        <CardTitle className="text-base font-bold text-slate-900 dark:text-white group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors line-clamp-2">
+                          {cls.name}
+                        </CardTitle>
+                      </div>
                       <CardDescription className="text-xs font-medium text-slate-600 dark:text-slate-300">
                         Mã lớp: <span className="font-mono font-semibold text-slate-800 dark:text-slate-200">{cls.class_code}</span>
                       </CardDescription>

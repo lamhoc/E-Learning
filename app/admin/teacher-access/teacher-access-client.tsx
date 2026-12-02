@@ -63,6 +63,7 @@ export function TeacherAccessClient({
   subjects,
   assignments,
   pendingCount,
+  initialTab = 'accounts',
   classesSlot,
   applicationsSlot,
 }: {
@@ -70,10 +71,11 @@ export function TeacherAccessClient({
   subjects: AcademicSubject[];
   assignments: AcademicAssignment[];
   pendingCount: number;
+  initialTab?: TabValue;
   classesSlot: ReactNode;
   applicationsSlot: ReactNode;
 }) {
-  const [tab, setTab] = useState<TabValue>('accounts');
+  const [tab, setTab] = useState<TabValue>(initialTab);
   const [searchTerm, setSearchTerm] = useState('');
   const deferredSearchTerm = useDeferredValue(searchTerm);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
@@ -97,15 +99,18 @@ export function TeacherAccessClient({
   }
 
   const filteredTeachers = teachers.filter((teacher) => {
-    const term = deferredSearchTerm.toLowerCase().trim();
+    const term = deferredSearchTerm.toLowerCase().trim().replace(/\s+/g, ' ');
     const teacherSubjects = subjectsByTeacher.get(teacher.id) ?? [];
+    const normalizedName = teacher.fullName.toLowerCase().replace(/\s+/g, ' ');
+    const normalizedEmail = teacher.email.toLowerCase().trim();
     const matchesSearch =
       !term ||
-      teacher.fullName.toLowerCase().includes(term) ||
-      teacher.email.toLowerCase().includes(term) ||
+      normalizedEmail.includes(term) ||
+      normalizedName.includes(term) ||
       teacherSubjects.some(
         (s) =>
-          s.subjectName.toLowerCase().includes(term) || s.subjectCode.toLowerCase().includes(term),
+          s.subjectName.toLowerCase().replace(/\s+/g, ' ').includes(term) ||
+          s.subjectCode.toLowerCase().includes(term),
       );
 
     if (!matchesSearch) return false;
@@ -306,11 +311,11 @@ export function TeacherAccessClient({
                     ))}
                   </div>
 
-                  <div className="relative min-w-60">
+                  <div className="relative min-w-64">
                     <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-slate-400 dark:text-slate-500 pointer-events-none" />
                     <Input
                       type="search"
-                      placeholder="Tìm tên, email, môn phụ trách..."
+                      placeholder="Tìm theo Gmail hoặc tên giảng viên..."
                       value={searchTerm}
                       onChange={(e) => setSearchTerm(e.target.value)}
                       className="pl-9 h-10 text-xs bg-white dark:bg-slate-800/80 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-muted-foreground"
@@ -376,10 +381,10 @@ export function TeacherAccessClient({
                               </div>
                             </TableCell>
 
-                            <TableCell className="text-slate-700 dark:text-slate-300">
-                              <span className="inline-flex items-center gap-1.5 font-mono text-[11px]">
-                                <Mail className="size-3.5 text-slate-400 dark:text-slate-500" />
-                                {teacher.email}
+                            <TableCell className="text-slate-700 dark:text-slate-200">
+                              <span className="inline-flex items-center gap-1.5 font-mono text-[11px] break-all">
+                                <Mail className="size-3.5 shrink-0 text-slate-400 dark:text-slate-400" />
+                                <span>{teacher.email}</span>
                               </span>
                             </TableCell>
 

@@ -955,7 +955,95 @@
   - [x] **Mục tiêu 3**: Quét `line-clamp-*` kết hợp `max-h`/`h-*` cứng toàn web (`/student`, `/teacher`, `/admin`); bổ sung `leading-relaxed` ở các thẻ clamp có line-height chặt.
   - [x] **Mục tiêu 4 (Nghiệm thu)**: `npx tsc --noEmit` + `npm run build` 0 lỗi; local commit, TUYỆT ĐỐI không `git push`; cập nhật commit hash cạnh Phase 84.
 
-- [x] **Phase 85 (Commit `6c1cb48`)**: Tạo bộ script cập nhật & redeploy 1-click an toàn (`scripts/update-deploy.ps1`, `update-deploy.bat`, `npm run deploy:update`, `DEPLOY.md`):
+- [x] **Phase 85 (Commit 2a2a959)**: Sửa lỗi Server/Client `normalizeMathInput()`, hoàn thiện đồng bộ bảng & Email Giảng viên (`/admin/teacher-access`), sửa hiển thị UUID lớp học (`/student/assignments` & toàn web) và sửa triệt để lỗi cắt chữ tại "Khu vực học tập" (`/student/dashboard`):
+  - [x] **Mục tiêu 1 (Tách `lib/math-utils.ts` isomorphic & chống gọi hàm từ `'use client'` ở Server)**:
+    + Tạo `lib/math-utils.ts` (không có `'use client'`) chứa toàn bộ hàm chuẩn hóa văn bản & LaTeX thuần túy (`normalizeMathInput`, `repairLatexAndText`, `stripLeadingQuestionPrefix`, `decodeHtmlEntities`, `cleanInternalConfigTags`, `cleanExtractedText`, `parseSegments`).
+    + Cho `lib/math-normalize.ts` re-export từ `lib/math-utils.ts` để tương thích ngược; gỡ bỏ re-export hàm tiện ích khỏi `components/ui/math-text.tsx` (`'use client'`) và chuyển toàn bộ import helper sang `@/lib/math-utils` để khóa chết lỗi runtime ở mức compile-time.
+    + Quét toàn bộ dự án (`app/**`, `lib/**`) đảm bảo 0 file Server/API/Server Action import hàm tiện ích từ file `'use client'`.
+  - [x] **Mục tiêu 2 (Hoàn thiện đồng bộ `/admin/teacher-access` theo chuẩn `/admin/student-management`)**:
+    + Nâng cấp `lib/admin-teachers.ts`: duyệt đủ 100% `teacherIds` (không bỏ sót giáo viên thiếu dòng `profiles`), đối chiếu thêm `teacher_applications` để đảm bảo 100% giảng viên hiển thị đầy đủ Email/Gmail.
+    + Hỗ trợ chọn tab ban đầu phù hợp theo `searchParams` (`success`/`error`) trên `app/admin/teacher-access/teacher-access-client.tsx` & `page.tsx`, đảm bảo 4 thẻ KPI lớn, 3 tab, bộ lọc Pill, ô tìm kiếm, cột Email + Môn phụ trách + Ngày tạo + Trạng thái + nút Phân môn / Khóa-Mở khóa đồng bộ 100% Light/Dark Mode và Mobile.
+  - [x] **Mục tiêu 3 (Sửa lỗi lộ UUID lớp học thành tên lớp thân thiện toàn web)**:
+    + `app/student/assignments/page.tsx` + `components/student/student-assignments.tsx`: truyền `classes={data.classes}`, hiển thị `[Tên lớp] ([Mã lớp]) · [Tên môn học]`, fallback `"Lớp học đã chọn"` (tuyệt đối không in UUID thô).
+    + `components/teacher/teacher-assignments-client.tsx` & `components/teacher/teacher-materials-client.tsx`: hiển thị tên lớp kèm mã lớp & môn học, fallback `"Lớp học đã chọn"`.
+    + `app/teacher/exams/[examId]/page.tsx`: xóa `${examId}` UUID khỏi metadata description.
+  - [x] **Mục tiêu 4 (Sửa triệt để lỗi cắt ngang nửa dòng chữ 5 thẻ "KHU VỰC HỌC TẬP" & rà soát `line-clamp` + `min-h`)**:
+    + `app/student/dashboard/page.tsx`: gỡ bỏ hoàn toàn `line-clamp-2` / `max-h` cứng đè lên `<p>` mô tả ở 5 thẻ Khu vực học tập, cập nhật 5 mô tả ngắn gọn tự nhiên trong 2 dòng với `text-sm leading-6 text-slate-600 dark:text-slate-400`, giữ 5 thẻ cao bằng nhau và chân thẻ thẳng hàng tuyệt đối.
+    + Sửa các thẻ dùng `line-clamp-2` chung phần tử với `min-h-[...]` gây nguy cơ lộ nửa dòng 3 (`app/teacher/subjects/page.tsx`, `components/teacher/teacher-assignments-client.tsx`).
+  - [x] **Mục tiêu 5 (Kiểm thử thực tế, nghiệm thu & local commit)**:
+    + Chạy script kiểm thử bóc tách DOCX/PDF + `normalizeMathInput()` trực tiếp phía Node/Server (0 lỗi Server/Client boundary), kiểm tra audit 0 import client-in-server và 0 UUID leak.
+    + Chạy `npx tsc --noEmit` và `npm run build` đạt 0 lỗi.
+    + Tạo local commit an toàn (TUYỆT ĐỐI không `git push`) và cập nhật mã commit hash cạnh Phase 85.
+
+- [x] **Phase 86 (Commit cfc5e95)**: Tổng kiểm thử toàn diện (QA Audit), săn lỗi bug ẩn & tự động sửa triệt để toàn hệ thống E-Learning (Admin, Giảng viên, Học sinh):
+  - [x] **Giai đoạn 1 (Quét tĩnh & săn lỗi runtime Next.js / SQL Server / TypeORM)**:
+    + Kiểm tra ranh giới Server/Client (0 file server import helper từ `'use client'`), Dynamic Routes (`await params`/`searchParams` + validate UUID chống lỗi SQL Server `uniqueidentifier` 500), Hydration Mismatch.
+    + Kiểm tra 100% đường dẫn (`href`, `router.push`, `redirect`) chống link chết 404, nút chết, nút kẹt loading thiếu `try/finally`.
+    + Kiểm tra DB/TypeORM null-safety, chia cho 0 (`NaN`/`Infinity`), `revalidatePath`, RBAC, chặn tài khoản bị khóa (`is_blocked`/`banned_until`), và chống rò rỉ đáp án khi `show_answers_after_submit === false`.
+  - [x] **Giai đoạn 2 (End-to-End Flow Audit cho Auth, Admin, Giảng viên, Học sinh)**:
+    + Kiểm tra sâu các luồng trọng yếu: Login/Register/Middleware, Admin (`/admin`, `/admin/teacher-access`, `/admin/student-management`, `/admin/subjects`), Teacher (`/teacher/classes`, `materials`, `assignments`, `questions`, `ai-generator`, `exams`, `grading`, `ai-tutor`), Student (`dashboard`, `classes`, `materials`, `assignments`, `exams`, `results`, `ai-tutor`).
+  - [x] **Giai đoạn 3 (Hiển thị, Ký tự/LaTeX, Thương hiệu, Dark Mode & Responsive)**:
+    + Kiểm tra sót thương hiệu cũ (`Mầm Học` / `MamHoc` / `Supabase` trên UI), tag nội bộ, UUID lộ UI, `line-clamp` + `min-h`/`max-h` chung phần tử, Dark Mode thiếu `dark:`, bảng thiếu `overflow-x-auto`.
+  - [x] **Giai đoạn 4 (Sửa lỗi, Kiểm chứng & Local Commit)**:
+    + Sửa triệt để toàn bộ bug phát hiện được (giữ nguyên tính năng ổn định).
+    + Chạy `npx tsc --noEmit`, `npm run lint`, `npm run build` đạt chuẩn 0 lỗi.
+    + Tạo local commit an toàn (TUYỆT ĐỐI không `git push`), ghi nhận commit hash cạnh Phase 86 và xuất báo cáo bảng QA chi tiết.
+
+- [x] **Phase 87 (Commit 22a51ed)**: Nâng cấp toàn diện Gia sư AI ở cả giao diện Học sinh (`/student/ai-tutor`) và Giảng viên (`/teacher/ai-tutor`) — chấm dứt lỗi kết nối `400/429/timeout` & hoàn thiện UX chuẩn Gemini / ChatGPT:
+  - [x] **Mục tiêu 1 (`lib/ai-provider.ts` & `lib/ai-continuation.ts`)**:
+    + Nâng cấp `sanitizeChatHistory`: cắt sạch mọi tin `assistant` đứng trước tin `user` đầu tiên (lời chào), lọc tin báo lỗi cũ, gộp tin trùng vai trò, giới hạn sliding window tối đa **8 tin nhắn gần nhất** (tổng dưới **8.000 ký tự**) chống 429 TPM ở lượt 2–4.
+    + Thiết lập trần `max_tokens` an toàn theo từng model (`gemini-2.5/2.0-flash`: `4096`, `llama-3.3-70b` / `llama-4-scout` / `qwen3-32b`: `4096`, `llama-3.1-8b-instant`: `2048`, Free Gateway: không ép `max_tokens` lớn).
+    + Xoay vòng đa cổng nhanh (`AbortController` timeout 10s mỗi lượt thử cho Gemini/Groq; Free Gateway đa endpoint POST `text.pollinations.ai/openai` + GET fallback rút gọn `< 1.500` ký tự chống 414).
+    + Tinh chỉnh `isTextIncomplete` tránh false-positive trên câu trả lời hoàn chỉnh (Markdown bold `**`, tiêu đề/kịch bản/gạch đầu dòng), chỉ trả `isTruncated: true` khi thực sự chạm giới hạn độ dài hoặc bị cắt dở.
+  - [x] **Mục tiêu 2 (`app/api/chat-ai/route.ts` & `app/api/chat/route.ts`)**:
+    + Đảm bảo `export const maxDuration = 60;` và `export const dynamic = 'force-dynamic';`.
+    + Nâng cấp System Prompt đa năng chuẩn Gemini/ChatGPT cho cả Học sinh & Giảng viên: trả lời tự nhiên, hữu ích mọi chủ đề (học tập, lập trình, giáo án, rubric thang 10, kịch bản thuyết trình, đời sống, game/giải trí...), tuyệt đối không từ chối câu hỏi ngoài SGK, không xuất bảng Markdown khi tạo câu hỏi/kịch bản/giải bài, dùng KaTeX `$...$` / `$$...$$`.
+    + Áp dụng `max_tokens: 4096` + `requestTimeoutMs: 10000` (fast failover), trả chính xác cờ `isTruncated` về client.
+  - [x] **Mục tiêu 3 (`components/chat/ai-tutor-workspace.tsx`, `/student/ai-tutor`, `/teacher/ai-tutor`)**:
+    + Xây dựng bộ component dùng chung `<AiTutorWorkspace />` cho cả Học sinh và Giảng viên (đồng bộ Light/Dark Mode `#09111E`/`#111C2D` & Mobile `360px+`).
+    + Tách hoàn toàn lời chào khỏi mảng `messages` gửi lên API; xóa nút `"▶ Tiếp tục viết phần còn lại"` khỏi lời chào và câu trả lời hoàn chỉnh — **CHỈ** hiển thị khi `msg.isTruncated === true`.
+    + Nâng cấp thanh công cụ tin nhắn: nút `Sao chép` -> `✓ Đã sao chép` (2s), nút `🔄 Thử gửi lại` xóa bong bóng lỗi cũ và giữ nguyên câu hỏi user không trùng lặp, trạng thái `Gia sư AI đang suy nghĩ...` kèm khóa nút Gửi chống bấm đúp.
+  - [x] **Mục tiêu 4 (Kiểm thử thực tế & Nghiệm thu)**:
+    + Live test trực tiếp 4 lượt hội thoại liên tiếp (Kịch bản biến đổi khí hậu -> Kịch bản game Pet Simulator 99 -> Giải phương trình $2x^2 - 5x + 2 = 0$ -> Tóm tắt ý chính kịch bản lượt 2 thành 5 gạch đầu dòng): 4/4 thành công ngay lượt đầu, nhớ ngữ cảnh, `isTruncated === false`.
+    + Chạy `npx tsc --noEmit` và `npm run build` đạt **0 lỗi**; tạo local commit an toàn (TUYỆT ĐỐI không `git push`) và ghi nhận commit hash cạnh Phase 87.
+
+- [x] **Phase 88 (Commit c7d3161)**: Sửa triệt để lỗi `/student/results` không cập nhật sau khi hoàn thành lượt thi & đồng bộ Single Source of Truth (`lib/student-results.ts`) cho `/student/results`, `/student/dashboard`, `/student/exams`:
+  - **Nguyên nhân gốc đã xác định**:
+    1. Lỗi SQL Server FK `FK_sag_answer` trong `submitExamAttemptAction` (`app/student/exams/[examId]/actions.ts`): lưu `student_answer_grades` cho câu hỏi bỏ trống mà chưa tạo dòng `student_answers` rỗng trước -> rollback toàn bộ giao dịch nộp bài -> lượt thi kẹt mãi ở `in_progress`, bị `/student/results` lọc bỏ sạch thành `0`.
+    2. Thiếu cơ chế tự chốt (auto-finalize) lượt `in_progress` quá hạn `ends_at <= now`, vừa gây kẹt dữ liệu khỏi `/student/results` vừa vướng unique index `exam_attempts_one_active_uidx` khi mở lượt tiếp theo.
+    3. Không có nguồn dữ liệu chung: `app/student/results/page.tsx` không bọc `try/catch`, hardcode `objectiveScore: null, subjectiveScore: null`, đọc nhầm điểm nháp chưa `released_at` và chưa tách **Kết quả cuối cùng (Điểm chính thức / Điểm cao nhất)** cho đề nhiều lượt; `lib/student-dashboard.ts` dùng `take: 10` trước khi lọc `in_progress` rồi cắt `.slice(0, 8)` làm lệch số lượng trên Dashboard và `/student/exams`; `ExamCard` chưa hiển thị trạng thái đã làm `X/Y lượt` & điểm chính thức.
+    4. `ExamTakingClient` dùng stale closure trong auto-submit và có thể nộp bài trước khi câu tự luận vừa gõ kịp lưu vào DB.
+  - [x] **Mục tiêu 1 (Sửa tận gốc luồng nộp bài & tự chốt lượt hết giờ)**:
+    + Tạo `lib/exam-finalize.ts`: hàm `finalizeExamAttempt` (idempotent, tự chèn `missingAnswers` vào `student_answers` trước khi lưu `student_answer_grades` để triệt tiêu 100% lỗi `FK_sag_answer`, lưu `attempt_results` chuẩn xác kể cả điểm `0`, chốt `submitted_at` & `status`) và `finalizeExpiredAttemptsForStudent`.
+    + Cập nhật `app/student/exams/[examId]/actions.ts` (`startOrResumeExamAttempt`, `submitExamAttemptAction`), `lib/student-exam.ts`, `lib/teacher-grading.ts`, và `components/student/exam-taking-client.tsx` (flush đáp án hiện tại qua ref khi nộp bài/hết giờ, giữ đủ `revalidatePath` + `router.refresh()`).
+  - [x] **Mục tiêu 2 (Xây dựng Single Source of Truth `lib/student-results.ts` + `lib/student-results-types.ts`)**:
+    + Tạo module thuần `lib/student-results-types.ts` và server module `lib/student-results.ts` (KHÔNG `'use client'`) export `getStudentResultsSummary(studentUserId: string)`.
+    + Tự chốt lượt quá hạn, truy vấn đủ toàn bộ `exam_attempts`, `attempt_results`, `student_answer_grades`, `exam_questions`, `exams` (không lọc `published`, chuẩn hóa UUID lowercase, không bỏ sót điểm `0`, bọc `try/catch` + log rõ lỗi), tính chính xác `objectiveScore`, `subjectiveScore`, `isFinalResult` (điểm cao nhất theo từng đề), `examProgressByExamId`, và `stats`.
+  - [x] **Mục tiêu 3 (Đồng bộ 100% 3 trang `/student/results`, `/student/dashboard`, `/student/exams`)**:
+    + `app/student/results/page.tsx` + `components/student/student-results-client.tsx`: dùng trực tiếp `getStudentResultsSummary(user.id)` (`dynamic = 'force-dynamic'`, `revalidate = 0`), 4 thẻ KPI theo kết quả chính thức & tổng lượt thi, hiển thị chi tiết từng lượt kèm badge `Kết quả cuối cùng / Điểm cao nhất`, điểm Trắc nghiệm & Tự luận thực tế, bộ lọc `Tất cả / Đạt / Chưa đạt / Chờ chấm`, giữ nguyên nút `Xem đáp án` và `Gia sư AI`.
+    + `lib/student-dashboard.ts` + `app/student/dashboard/page.tsx`: dùng chung `getStudentResultsSummary(user.id)` cho thẻ `Kết quả học tập` (số liệu thật, không cắt 8), mục `Lượt thi gần nhất` và trạng thái tiến độ trên thẻ đề thi đang mở.
+    + `app/student/exams/page.tsx`: dùng chung `getStudentResultsSummary(user.id)` để hiển thị badge `Đã hoàn thành · Đã làm X/Y lượt` + điểm chính thức trên `ExamCard` và bảng lịch sử đầy đủ không bị cắt 8.
+  - [x] **Mục tiêu 4 (Kiểm thử thực tế, Build & Local Commit)**:
+    + Chạy unit test xác minh logic `buildStudentResultsSummary` & luồng xử lý điểm `0`, nhiều lượt `max_attempts > 1`, hết lượt, đề đã `closed`, chờ chấm tự luận (không lộ điểm nháp), đồng bộ KPI và bộ lọc (`ALL_PHASE88_TESTS_PASSED`).
+    + Chạy `npx tsc --noEmit` và `npm run build` đạt **0 lỗi** (34/34 routes).
+    + Tạo Local Commit an toàn (TUYỆT ĐỐI không `git push`) và ghi nhận commit hash rút gọn cạnh tiêu đề Phase 88.
+
+- [x] **Phase 89 (Commit eedcb93)**: Hoàn thiện hiển thị Gmail & tìm kiếm theo Gmail của Giảng viên toàn diện (`/admin/teacher-access`, `/admin/subjects`) + kiểm toán & gia cố luồng bóc tách DOCX/PDF không gọi `normalizeMathInput()` từ `'use client'` (`/teacher/questions`):
+  - [x] **Mục tiêu 1 (Hoàn thiện Gmail & Tìm kiếm theo Gmail trên toàn bộ `/admin/teacher-access` & `/admin/subjects`)**:
+    + `lib/admin-teachers.ts`: chuẩn hóa lowercase UUID khi đối chiếu `user_roles` + `users` + `profiles` + `teacher_applications` để 100% giảng viên đều có địa chỉ Gmail/Email chính xác.
+    + `app/admin/teacher-access/teacher-subject-manager.tsx`: hiển thị rõ `✉️ <email> · <N> môn đang phụ trách` (có `break-all`, Light/Dark sắc nét), đổi placeholder ô tìm kiếm sang **`"Tìm theo Gmail hoặc tên giảng viên..."`**, chuẩn hóa khoảng trắng & lọc tức thì theo Gmail, tên giảng viên, mã/tên môn học; hiển thị kèm Gmail trong banner `focusedTeacher`.
+    + `app/admin/teacher-access/teacher-access-client.tsx`: đồng bộ placeholder **`"Tìm theo Gmail hoặc tên giảng viên..."`**, chuẩn hóa bộ lọc và thêm `break-all` cho địa chỉ email chống tràn mobile.
+    + `app/admin/teacher-access/academic-access.tsx`, `class-teacher-assigner.tsx` & `page.tsx`: thêm `dynamic = 'force-dynamic'`, `revalidate = 0`; truyền `teacherEmail` cho danh sách lớp; hiển thị `Tên GV (email)` trong dropdown chọn giảng viên phụ trách lớp + dòng Gmail `✉️ ...` ngay bên dưới; đồng bộ icon `Mail` + `break-all` & fallback email tại tab `Duyệt hồ sơ & Mã mời`.
+    + `app/admin/subjects/page.tsx` & `subjects-manager-client.tsx`: rà soát và đồng bộ hiển thị Gmail giáo viên trong danh sách phụ trách môn và dropdown gán giảng viên (`Tên GV (email)`).
+  - [x] **Mục tiêu 2 (Kiểm toán 100% ranh giới Server/Client cho `normalizeMathInput()` & gia cố Upload DOCX/PDF)**:
+    + Kiểm toán toàn bộ 220 file (`app/`, `lib/`, `components/`, `hooks/`): xác nhận **0** file Server/API/Action/lib import hàm tiện ích từ file `'use client'`; `lib/math-utils.ts` là module isomorphic thuần túy và `lib/document-parser.ts` import trực tiếp từ `@/lib/math-utils`.
+    + Gia cố `app/api/questions/upload/route.ts`: thêm `export const maxDuration = 60;` và validate UUID cho `subjectId` chống lỗi SQL Server 500.
+    + Chạy kiểm thử Node/Server trực tiếp trên file `.docx` mẫu (trắc nghiệm có đáp án màu đỏ + tự luận + công thức toán) qua `extractDocxTextWithRedColor` -> `parseQuestionsLocallyFromText` -> `cleanAndStandardizeQuestions` -> `normalizeMathInput` (`ALL_PHASE89_TESTS_PASSED`).
+  - [x] **Mục tiêu 3 (Kiểm thử, Build & Local Commit)**:
+    + Chạy `npx tsc --noEmit` và `npm run build` đạt **0 lỗi** (32/32 static + toàn bộ dynamic routes).
+    + Tạo Local Commit an toàn (TUYỆT ĐỐI không `git push`) và ghi nhận commit hash rút gọn cạnh tiêu đề Phase 89.
+
+- [x] **Phase 90 (Commit `6c1cb48`)**: Tạo bộ script cập nhật & redeploy 1-click an toàn (`scripts/update-deploy.ps1`, `update-deploy.bat`, `npm run deploy:update`, `DEPLOY.md`):
   - [x] Tự động kiểm tra quyền Administrator (UAC elevation), chặn kéo code nếu working tree có thay đổi chưa commit (`git status --porcelain`).
   - [x] Kéo code mới nhất bằng `git fetch origin main` + `git pull --ff-only origin main`.
   - [x] Tự động chạy `npm install` chỉ khi `package.json`/`package-lock.json` thay đổi và chạy `npm run db:init` chỉ khi có thay đổi trong `sql/`.

@@ -13,13 +13,17 @@ import { getCurrentUser } from '@/lib/auth-cache';
 import { getRepo } from '@/lib/db/data-source';
 import {
   AttemptResultSchema,
+  ClassMembershipSchema,
   ExamAttemptSchema,
+  ExamClassSchema,
   ExamQuestionSchema,
   ExamSchema,
   ProfileSchema,
   StudentAnswerSchema,
   SubjectSchema,
+  UserRoleSchema,
 } from '@/lib/db/entities';
+import { finalizeExpiredAttemptsForStudent } from '@/lib/exam-finalize';
 
 export type ExamQuestionOption = {
   key: 'A' | 'B' | 'C' | 'D';
@@ -89,11 +93,17 @@ export type StudentExamPageData = {
   isOpenNow: boolean;
 };
 
+const UUID_RE = /^[0-9a-f-]{36}$/i;
+
 export async function getStudentExamPageData(examId: string): Promise<StudentExamPageData> {
   const { user, error: authError } = await getCurrentUser();
 
   if (authError || !user) {
     redirect('/login');
+  }
+
+  if (!UUID_RE.test(examId)) {
+    redirect('/student/exams');
   }
 
   const [
@@ -104,6 +114,9 @@ export async function getStudentExamPageData(examId: string): Promise<StudentExa
     attemptRepo,
     resultRepo,
     answerRepo,
+    examClassRepo,
+    membershipRepo,
+    roleRepo,
   ] = await Promise.all([
     getRepo(ExamSchema),
     getRepo(SubjectSchema),
@@ -112,9 +125,15 @@ export async function getStudentExamPageData(examId: string): Promise<StudentExa
     getRepo(ExamAttemptSchema),
     getRepo(AttemptResultSchema),
     getRepo(StudentAnswerSchema),
+    getRepo(ExamClassSchema),
+    getRepo(ClassMembershipSchema),
+    getRepo(UserRoleSchema),
   ]);
 
-  const [rawExam, profile, rawQuestions, rawAttempts] = await Promise.all([
+  // Tự động chốt các lượt thi quá hạn của đề này để đồng bộ 100% giữa phòng thi và /student/results
+  await finalizeExpiredAttemptsForStudent(user.id, examId);
+
+  const [rawExam, profile, rawQuestions, rawAttempts, roleRecord, examClasses] = await Promise.all([
     examRepo.findOne({ where: { id: examId } }),
     profileRepo.findOne({ where: { id: user.id } }),
     questionRepo.find({
@@ -125,10 +144,23 @@ export async function getStudentExamPageData(examId: string): Promise<StudentExa
       where: { exam_id: examId, student_id: user.id },
       order: { attempt_no: 'DESC' },
     }),
+    roleRepo.findOne({ where: { user_id: user.id } }),
+    examClassRepo.find({ where: { exam_id: examId } }),
   ]);
 
-  if (!rawExam) {
-    redirect('/student/dashboard');
+  if (!rawExam || rawExam.status === 'draft' || rawExam.status === 'archived') {
+    redirect('/student/exams');
+  }
+
+  // Bảo mật RBAC: Sinh viên chỉ được truy cập đề thi thuộc lớp mình đã ghi danh (hoặc đã có lượt thi)
+  if (roleRecord?.role === 'student' && examClasses.length > 0 && rawAttempts.length === 0) {
+    const classIds = examClasses.map((ec) => ec.class_id);
+    const membership = await membershipRepo.findOne({
+      where: { student_id: user.id, class_id: In(classIds) },
+    });
+    if (!membership) {
+      redirect('/student/exams');
+    }
   }
 
   const attemptIds = rawAttempts.map((a) => a.id);
@@ -179,14 +211,19 @@ export async function getStudentExamPageData(examId: string): Promise<StudentExa
 
   const attempts: AttemptHistoryItem[] = rawAttempts.map((att) => {
     const resultObj = resultMap.get(att.id);
+    const isScoreReleased = Boolean(resultObj?.released_at || att.status === 'completed');
+    const scoreNum =
+      isScoreReleased && resultObj && resultObj.total_score !== null && Number.isFinite(Number(resultObj.total_score))
+        ? Math.round(Number(resultObj.total_score) * 100) / 100
+        : null;
     return {
       id: att.id,
       attempt_no: att.attempt_no,
       started_at: att.started_at,
       submitted_at: att.submitted_at,
       status: att.status,
-      total_score: resultObj?.total_score != null ? Number(resultObj.total_score) : null,
-      released_at: resultObj?.released_at ?? null,
+      total_score: scoreNum,
+      released_at: resultObj?.released_at ?? (att.status === 'completed' ? att.submitted_at : null),
     };
   });
 

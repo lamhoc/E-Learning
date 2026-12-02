@@ -3,6 +3,7 @@ import {
   CheckCircle2,
   Clock3,
   GraduationCap,
+  Mail,
   MailPlus,
   ShieldAlert,
 } from 'lucide-react';
@@ -27,6 +28,7 @@ import {
   SubjectSchema,
   TeacherApplicationSchema,
   TeacherSubjectAssignmentSchema,
+  UserSchema,
 } from '@/lib/db/entities';
 import { sanitizeVietnameseText } from '@/lib/utils';
 import {
@@ -39,6 +41,9 @@ import {
 import { ApplicationActions } from './application-actions';
 import { InvitationForm } from './invitation-form';
 import { TeacherAccessClient } from './teacher-access-client';
+
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
 
 type SearchParams = Promise<{ error?: string; success?: string }>;
 
@@ -102,16 +107,27 @@ export default async function TeacherAccessAdminPage({
   const pendingApplications = applicationRows.filter((app: { status: string }) => app.status === 'pending');
 
   const applicantIds = Array.from(new Set(applicationRows.map((a: { user_id: string }) => a.user_id)));
-  const applicantProfiles = applicantIds.length
-    ? await ds.getRepository(ProfileSchema).find({
-        select: { id: true, full_name: true },
-        where: { id: In(applicantIds) },
-      })
-    : [];
+  const [applicantProfiles, applicantUsers] = applicantIds.length
+    ? await Promise.all([
+        ds.getRepository(ProfileSchema).find({
+          select: { id: true, full_name: true },
+          where: { id: In(applicantIds) },
+        }),
+        ds.getRepository(UserSchema).find({
+          select: { id: true, email: true },
+          where: { id: In(applicantIds) },
+        }),
+      ])
+    : [[], []];
 
   const profileNames = new Map<string, string>([
     ...teacherAccounts.map((t) => [t.id, t.fullName] as [string, string]),
     ...applicantProfiles.map((profile) => [profile.id, sanitizeVietnameseText(profile.full_name)] as [string, string]),
+  ]);
+
+  const applicantEmails = new Map<string, string>([
+    ...teacherAccounts.map((t) => [t.id, t.email] as [string, string]),
+    ...applicantUsers.map((u) => [u.id, u.email] as [string, string]),
   ]);
 
   const allSubjects = subjectsData as (AcademicSubject & {
@@ -167,6 +183,7 @@ export default async function TeacherAccessAdminPage({
         subjectCode: subject.code,
         teacherId: currentTeacher?.id || classItem.teacher_id || '',
         teacherName: currentTeacher?.name || (classItem.teacher_id ? 'Giảng viên' : 'Chưa phân công'),
+        teacherEmail: currentTeacher?.email || '',
         eligibleTeachers,
       },
     ];
@@ -217,11 +234,15 @@ export default async function TeacherAccessAdminPage({
                 <TableBody className="divide-y divide-slate-100 dark:divide-slate-800">
                   {applicationRows.map((app) => {
                     const fullName = profileNames.get(app.user_id) || 'Chưa cập nhật tên';
+                    const resolvedEmail = app.email?.trim() || applicantEmails.get(app.user_id) || 'Chưa cập nhật email';
                     return (
                       <TableRow key={app.user_id} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/50 border-b border-slate-100 dark:border-slate-800">
                         <TableCell className="pl-5">
                           <p className="font-semibold text-slate-900 dark:text-white">{fullName}</p>
-                          <p className="text-[11px] text-slate-500 dark:text-slate-400 font-mono">{app.email}</p>
+                          <p className="mt-0.5 inline-flex items-center gap-1 text-[11px] text-slate-600 dark:text-slate-300 font-mono break-all">
+                            <Mail className="size-3 shrink-0 text-slate-400" />
+                            <span>{resolvedEmail}</span>
+                          </p>
                         </TableCell>
                         <TableCell className="whitespace-nowrap text-slate-600 dark:text-slate-300">
                           {formatDate(app.requested_at)}
@@ -422,6 +443,17 @@ export default async function TeacherAccessAdminPage({
         subjects={academicSubjects}
         assignments={academicAssignments}
         pendingCount={pendingApplications.length}
+        initialTab={
+          params.success === 'approved' || params.success === 'rejected'
+            ? 'applications'
+            : params.success === 'assignment-saved' ||
+                params.success === 'assignment-removed' ||
+                params.success === 'class-assigned' ||
+                params.error?.startsWith('assignment-') ||
+                params.error?.startsWith('class-assignment-')
+              ? 'subjects'
+              : 'accounts'
+        }
         classesSlot={<AcademicClassesPanel classes={academicClasses} />}
         applicationsSlot={applicationsSlot}
       />

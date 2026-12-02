@@ -20,13 +20,10 @@ type TeacherExamAnalyticsPageProps = {
   }>;
 };
 
-export async function generateMetadata({
-  params,
-}: TeacherExamAnalyticsPageProps): Promise<Metadata> {
-  const { examId } = await params;
+export async function generateMetadata(): Promise<Metadata> {
   return {
     title: `Thống kê & Xuất điểm thi | Đại học Lạc Hồng`,
-    description: `Phân tích phổ điểm và xuất kết quả đề thi ${examId}`,
+    description: `Phân tích phổ điểm, thống kê chất lượng câu hỏi và xuất kết quả đề thi`,
   };
 }
 

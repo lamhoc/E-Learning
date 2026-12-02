@@ -10,6 +10,7 @@ import {
   GraduationCap,
   Layers,
   Loader2,
+  Mail,
   Plus,
   Search,
   Trash2,
@@ -61,12 +62,14 @@ export type SubjectWithRelations = {
   assignedTeachers: {
     id: string;
     name: string;
+    email?: string;
   }[];
 };
 
 export type AvailableTeacher = {
   id: string;
   name: string;
+  email?: string;
 };
 
 export function SubjectsManagerClient({
@@ -478,7 +481,7 @@ export function SubjectsManagerClient({
                       <BookOpen className="size-8 text-muted-foreground/40" />
                       <p className="text-sm font-medium">Không tìm thấy môn học nào phù hợp</p>
                       <p className="text-xs text-muted-foreground">
-                        Thử điều chỉnh từ khóa tìm kiếm hoặc bấm nút "Thêm môn học mới" ở trên.
+                        Thử điều chỉnh từ khóa tìm kiếm hoặc bấm nút &ldquo;Thêm môn học mới&rdquo; ở trên.
                       </p>
                     </div>
                   </TableCell>
@@ -855,11 +858,21 @@ export function SubjectsManagerClient({
                       key={teacher.id}
                       className="flex items-center justify-between gap-2 rounded-lg bg-card dark:bg-[#0A275C]/40 border border-border/80 px-3 py-2"
                     >
-                      <div className="flex items-center gap-2.5">
-                        <span className="grid size-7 place-items-center rounded-full bg-[#154C99]/15 text-[#154C99] dark:bg-blue-900/50 dark:text-blue-200 text-xs font-bold">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="grid size-7 shrink-0 place-items-center rounded-full bg-[#154C99]/15 text-[#154C99] dark:bg-blue-900/50 dark:text-blue-200 text-xs font-bold">
                           {teacher.name.charAt(0)}
                         </span>
-                        <span className="text-sm font-medium text-foreground">{teacher.name}</span>
+                        <div className="min-w-0">
+                          <span className="block text-sm font-medium text-foreground leading-tight">
+                            {teacher.name}
+                          </span>
+                          {teacher.email && (
+                            <span className="mt-0.5 inline-flex items-center gap-1 font-mono text-[11px] text-muted-foreground break-all">
+                              <Mail className="size-3 shrink-0" />
+                              <span>{teacher.email}</span>
+                            </span>
+                          )}
+                        </div>
                       </div>
 
                       <Button
@@ -901,6 +914,7 @@ export function SubjectsManagerClient({
                     .map((teacher) => (
                       <option key={teacher.id} value={teacher.id}>
                         {teacher.name}
+                        {teacher.email ? ` (${teacher.email})` : ''}
                       </option>
                     ))}
                 </select>

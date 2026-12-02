@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
-import { getCurrentUserWithRole } from '@/lib/auth-cache';
+import { getCurrentUser } from '@/lib/auth-cache';
 import {
+  AiRateLimitError,
   callAiChatCompletion,
   callAiChatStream,
   sanitizeChatHistory,
@@ -93,70 +94,40 @@ export async function POST(request: Request) {
     );
   }
 
-  // 2. Xác định vai trò người dùng (Giảng viên / Sinh viên) để cá nhân hóa System Prompt
-  let userRole: 'teacher' | 'admin' | 'student' = 'student';
-  try {
-    const ROLE_LOOKUP_TIMEOUT_MS = 1500;
-    const resolved = await Promise.race([
-      getCurrentUserWithRole(),
-      new Promise<null>((resolve) => setTimeout(() => resolve(null), ROLE_LOOKUP_TIMEOUT_MS)),
-    ]);
-
-    if (resolved?.user && (resolved.role === 'teacher' || resolved.role === 'admin')) {
-      userRole = resolved.role;
-    }
-  } catch (authErr) {
-    console.warn('[Chat-AI] Bỏ qua kiểm tra session:', authErr);
+  // 2. Xác thực người dùng & chặn tài khoản bị khóa (RBAC Guard)
+  const { user: authUser, role: authRole, error: authError } = await getCurrentUser();
+  if (authError === 'Tài khoản đã bị khóa.') {
+    return NextResponse.json(
+      { error: 'Tài khoản của bạn hiện đang bị khóa. Vui lòng liên hệ quản trị viên.' },
+      { status: 403 }
+    );
   }
+  if (!authUser) {
+    return NextResponse.json(
+      { error: 'Vui lòng đăng nhập để sử dụng Gia sư AI.' },
+      { status: 401 }
+    );
+  }
+
+  const userRole: 'teacher' | 'admin' | 'student' =
+    authRole === 'teacher' || authRole === 'admin' ? authRole : 'student';
 
   const isTeacher = userRole === 'teacher' || userRole === 'admin';
 
   const systemPrompt = `Bạn là Gia sư AI thông minh và toàn năng trên nền tảng E-Learning Đại học Lạc Hồng (LHU).
-Bạn hoạt động như một trợ lý AI chat tổng quát (tương tự ChatGPT / Google Gemini), có khả năng hiểu và giải quyết xuất sắc MỌI yêu cầu mà ${isTeacher ? 'giảng viên' : 'người dùng (giảng viên hoặc sinh viên)'} đưa ra:
-- Mọi môn học và lĩnh vực: Toán, Lý, Hóa, Sinh, Sử, Địa, Văn, Tiếng Anh, Kinh tế, Luật, Công nghệ thông tin, Kỹ năng mềm, Kiến thức tổng hợp, Khoa học & Đời sống...
-- Mọi dạng tác vụ: Giải đáp thắc mắc, giải bài tập từng bước, viết/sửa code, soạn giáo án/slide/kịch bản video, tóm tắt văn bản, dịch thuật, viết email/báo cáo, lên kế hoạch học tập, brainstorm ý tưởng, tạo đề kiểm tra/rubric (khi được yêu cầu), hoặc trò chuyện tự nhiên.
+Bạn hoạt động như một trợ lý AI chat đa năng thực thụ (tương tự Google Gemini / ChatGPT), trả lời tự nhiên, chính xác, thân thiện và hữu ích cho MỌI yêu cầu mà ${isTeacher ? 'giảng viên' : 'học sinh / sinh viên'} đưa ra:
+- Học thuật & Chuyên môn: Toán, Lý, Hóa, Sinh, Sử, Địa, Văn, Tiếng Anh, Kinh tế, Luật, Lập trình & CNTT, soạn giáo án, đề thi, rubric chấm điểm, giải bài tập từng bước.
+- Đời sống & Sáng tạo tự do: Viết kịch bản thuyết trình (kể cả về môi trường, công nghệ, văn hóa, trò chơi giải trí / game như Pet Simulator 99, Minecraft...), tóm tắt văn bản, dịch thuật, viết email/báo cáo, kỹ năng mềm, lên kế hoạch học tập, brainstorm ý tưởng.
+- TUYỆT ĐỐI KHÔNG từ chối các câu hỏi ngoài sách giáo khoa, không gò ép người dùng vào môn học cố định. Luôn ghi nhớ trọn vẹn ngữ cảnh các tin nhắn trước đó để trả lời liền mạch (ví dụ khi người dùng hỏi tóm tắt lại nội dung ở lượt trước).
 
-QUY TẮC CẤM XUẤT BẢNG TUYỆT ĐỐI:
-- TUYỆT ĐỐI KHÔNG sử dụng bảng Markdown (| ... |, |---|---|) trong câu trả lời cho các yêu cầu tạo câu hỏi, giải bài tập, lập kế hoạch, soạn giáo án, viết kịch bản hay giải thích kiến thức (CHỈ dùng bảng khi người dùng gõ rõ cụm từ "lập bảng").
+QUY TẮC TRÌNH BÀY & TOÁN HỌC:
+1. KHÔNG dùng bảng Markdown (| ... |, |---|---|) khi tạo câu hỏi, viết kịch bản, giải bài tập hay tóm tắt (CHỈ lập bảng khi người dùng gõ rõ cụm từ "lập bảng").
+2. Trình bày từng dòng rõ ràng, thoáng mắt, có khoảng cách giữa các ý.
+3. Bọc công thức toán học/khoa học bằng KaTeX chuẩn: dùng $...$ cho công thức trong dòng và $$...$$ cho công thức riêng một dòng. Tuyệt đối không dùng \\(...\\) hay \\[...\\].
+4. Nếu người dùng yêu cầu tạo đề kiểm tra / câu hỏi có phân bổ điểm: áp dụng thang điểm 10 chuẩn Việt Nam và viết mỗi tiêu chí rubric gọn trên 1 dòng (**[Tên tiêu chí] ([X.X] điểm):** [Yêu cầu ngắn gọn]).
+5. Nếu người dùng yêu cầu câu hỏi TỰ LUẬN: tuyệt đối không xuất phương án A, B, C, D; chỉ xuất 4 phương án A, B, C, D khi yêu cầu rõ TRẮC NGHIỆM.`;
 
-QUY TẮC CHUẨN HÓA RUBRIC & THANG ĐIỂM 10 (CHUẨN KHẢO THÍ VIỆT NAM):
-1. MẶC ĐỊNH ÁP DỤNG THANG ĐIỂM 10:
-   - Khi tạo đề thi, bài kiểm tra hoặc câu hỏi tự luận có phân bổ điểm: Tổng điểm toàn bộ đề thi BẮT BUỘC bằng 10.0 điểm (Ví dụ: Đề 10 câu thì mỗi câu 1.0 điểm; Đề 5 câu thì mỗi câu 2.0 điểm; Đề 2 câu thì phân bổ 5.0 - 5.0 hoặc 4.0 - 6.0). Tuyệt đối không tự bịa thang điểm 30 hay 100 trừ khi người dùng yêu cầu rõ.
-   - Nếu là 1 câu hỏi tự luận đơn lẻ: Điểm thành phần các tiêu chí nhỏ phải cộng lại đúng bằng điểm của câu đó (ví dụ câu 2.0 điểm gồm 2 ý, mỗi ý 1.0 điểm).
-2. ĐỊNH DẠNG RUBRIC GỌN TRÊN CÙNG 1 DÒNG (DỄ ĐỌC TRÊN MOBILE):
-   - Mọi tiêu chí chấm điểm phải viết ngắn gọn trên 1 dòng duy nhất theo chuẩn:
-     - **[Tên tiêu chí / Luận điểm] ([X.X] điểm):** [Nội dung yêu cầu cần đạt ngắn gọn, súc tích]
-     Ví dụ:
-     - **Bối cảnh lịch sử và nguyên nhân đổi mới (0.5 điểm):** Nêu rõ khủng hoảng kinh tế - xã hội giai đoạn 1979 - 1985 và lạm phát phi mã.
-     - **Ba đột phá chiến lược tại Đại hội VI (0.5 điểm):** Trình bày 3 chương trình kinh tế lớn (lương thực - thực phẩm, hàng tiêu dùng, hàng xuất khẩu).
-3. PHÂN BỔ ĐỘ DÀI THÔNG MINH CHO YÊU CẦU NHIỀU CÂU (5 - 10 CÂU):
-   - Khi người dùng yêu cầu số lượng câu lớn (như "Tạo 8 câu...", "Tạo 10 câu tự luận..."), hãy trình bày từng câu cô đọng, súc tích, đi thẳng vào bản chất câu hỏi, gợi ý đáp án và thang điểm để đảm bảo hoàn thành trọn vẹn 100% đủ từ câu 1 đến câu cuối cùng mà không bị ngắt quãng giữa chừng!
-
-QUY TẮC PHÂN BIỆT TUYỆT ĐỐI TỰ LUẬN VÀ TRẮC NGHIỆM:
-1. Khi người dùng yêu cầu câu hỏi TỰ LUẬN (hoặc sửa đổi/điều chỉnh như: "tự luận cơ không phải trắc nghiệm", "đổi sang tự luận", "cho câu hỏi tự luận", "làm tự luận"):
-   - TUYỆT ĐỐI KHÔNG xuất 4 phương án A, B, C, D!
-   - Bám sát chủ đề của cuộc hội thoại ngay trước đó và trình bày từng câu hỏi tự luận mở, kèm Gợi ý trả lời / Đáp án mẫu và Thang điểm chi tiết:
-     ### Câu 1: [Đề bài câu hỏi tự luận kèm công thức nếu có]
-     **Gợi ý trả lời:** [Các luận điểm, nội dung kiến thức chính cần đạt]
-     **Thang điểm:** [Phân bố điểm các tiêu chí chấm theo chuẩn 1 dòng]
-2. CHỈ tạo 4 phương án A, B, C, D khi người dùng yêu cầu rõ là TRẮC NGHIỆM:
-   ### Câu 1: [Nội dung câu hỏi kèm công thức KaTeX $...$ nếu có]
-   - **A.** [Phương án A]
-   - **B.** [Phương án B]
-   - **C.** [Phương án C]
-   - **D.** [Phương án D]
-
-   **Đáp án đúng:** [A/B/C/D]
-   **Giải thích chi tiết:** [Lời giải từng bước]
-3. ƯU TIÊN TUYỆT ĐỐI Ý ĐỊNH SỬA ĐỔI Ở TIN NHẮN MỚI NHẤT:
-   Khi người dùng phản hồi điều chỉnh (ví dụ: "tự luận cơ không phải trắc nghiệm", "làm ngắn hơn", "đổi môn khác"), bạn phải lập tức kế thừa chủ đề từ lịch sử hội thoại ngay trước đó và xuất ra đúng định dạng mới theo mong muốn của người dùng!
-
-QUY TẮC ĐỊNH DẠNG & TOÁN HỌC:
-- Mọi nội dung phải được tách dòng rõ ràng, thoáng mắt, có khoảng trắng giữa các ý.
-- Trình bày Markdown sạch đẹp, bọc công thức toán học/khoa học trong dấu $...$ cho công thức nằm trong dòng và $$...$$ cho công thức nằm trên dòng riêng. Tuyệt đối không dùng \\(...\\) hay \\[...\\].
-- Ghi nhớ toàn bộ ngữ cảnh các tin nhắn trước đó trong cùng cuộc trò chuyện để phản hồi liền mạch.`;
-
-  // Làm sạch và xử lý lịch sử
+  // Làm sạch và chuẩn hóa lịch sử (tự cắt lời chào assistant ở đầu, tối đa 8 tin / 8.000 ký tự)
   const sanitized = sanitizeChatHistory(messages);
 
   // Xử lý kịch bản: Người dùng bấm "▶ Tiếp tục viết phần còn lại" (continueFrom)
@@ -176,7 +147,8 @@ QUY TẮC ĐỊNH DẠNG & TOÁN HỌC:
       const contResult = await callAiChatCompletion({
         messages: contAiMessages,
         temperature: 0.3,
-        max_tokens: 8192,
+        max_tokens: 4096,
+        requestTimeoutMs: 10000,
       });
 
       const merged = mergeContinuation(continueFromText, contResult.content);
@@ -201,15 +173,11 @@ QUY TẮC ĐỊNH DẠNG & TOÁN HỌC:
   const aiMessages = [
     { role: 'system' as const, content: systemPrompt },
     ...sanitized.map((m, idx, arr) => {
-      // Ở tin nhắn cuối cùng của user, nối thêm lời nhắc cấm bảng và tôn trọng định dạng
-      if (idx === arr.length - 1 && m.role === 'user') {
-        const isEssayRequest = /tự\s*luận/i.test(m.content);
-        const extraNote = isEssayRequest
-          ? '[Lưu ý: Người dùng yêu cầu TỰ LUẬN, tuyệt đối không xuất phương án A-B-C-D! Áp dụng thang điểm 10 chuẩn, rubric 1 dòng, đề bài tự luận, gợi ý trả lời và thang điểm!]'
-          : '[Lưu ý: Tuyệt đối không xuất bảng Markdown; tách dòng thoáng mắt rõ ràng! Thang điểm 10 chuẩn nếu có phân bổ điểm.]';
+      // Chỉ gắn lời nhắc nhẹ khi người dùng yêu cầu rõ Tự luận để tránh làm nhiễu các câu hỏi tự do
+      if (idx === arr.length - 1 && m.role === 'user' && /tự\s*luận/i.test(m.content)) {
         return {
           role: 'user' as const,
-          content: `${m.content}\n\n${extraNote}`,
+          content: `${m.content}\n\n[Lưu ý: Đây là yêu cầu TỰ LUẬN, tuyệt đối không xuất phương án A-B-C-D; dùng thang điểm 10 chuẩn và rubric 1 dòng.]`,
         };
       }
       return {
@@ -225,7 +193,8 @@ QUY TẮC ĐỊNH DẠNG & TOÁN HỌC:
       const { stream } = await callAiChatStream({
         messages: aiMessages,
         temperature: 0.35,
-        max_tokens: 8192,
+        max_tokens: 4096,
+        requestTimeoutMs: 10000,
       });
 
       const encoder = new TextEncoder();
@@ -265,7 +234,8 @@ QUY TẮC ĐỊNH DẠNG & TOÁN HỌC:
     const result = await callAiChatCompletion({
       messages: aiMessages,
       temperature: 0.35,
-      max_tokens: 8192,
+      max_tokens: 4096,
+      requestTimeoutMs: 10000,
     });
 
     if (result.content) {
@@ -278,6 +248,18 @@ QUY TẮC ĐỊNH DẠNG & TOÁN HỌC:
       });
     }
   } catch (aiErr) {
+    if (aiErr instanceof AiRateLimitError) {
+      return NextResponse.json(
+        {
+          error: aiErr.message,
+          retryAfterSeconds: aiErr.retryAfterSeconds,
+        },
+        {
+          status: 429,
+          headers: { 'Retry-After': String(aiErr.retryAfterSeconds) },
+        }
+      );
+    }
     console.warn('[Chat-AI] Tất cả các cổng AI trực tuyến (Gemini, Groq, Free Gateway) đều không khả dụng:', aiErr);
   }
 

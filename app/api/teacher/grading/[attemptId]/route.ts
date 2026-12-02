@@ -21,7 +21,7 @@ export async function POST(
     const { attemptId } = await params;
     const body = (await request.json()) as Omit<SaveEssayGradesPayload, 'attemptId'>;
 
-    if (!attemptId) {
+    if (!attemptId || !/^[0-9a-f-]{36}$/i.test(attemptId)) {
       return NextResponse.json(
         { status: 'error', message: 'Mã lượt thi (attemptId) không hợp lệ.' },
         { status: 400 }

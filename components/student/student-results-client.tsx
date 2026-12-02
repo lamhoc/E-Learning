@@ -6,22 +6,27 @@ import dynamic from 'next/dynamic';
 import {
   Award,
   BookOpen,
-  Calendar,
   CheckCircle2,
-  Clock,
   Eye,
   FileCheck2,
-  FileText,
   GraduationCap,
   Lock,
   Sparkles,
   Trophy,
-  XCircle,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-// Code splitting: modal xem dap an & ngan keo Gia su AI chi tai khi mo (deu render co dieu kien).
+import type {
+  AssignmentResultRecord,
+  ExamFinalSummary,
+  ExamResultRecord,
+  StudentResultsStats,
+} from '@/lib/student-results-types';
+
+export type { AssignmentResultRecord, ExamFinalSummary, ExamResultRecord, StudentResultsStats };
+
+// Code splitting: modal xem đáp án & ngăn kéo Gia sư AI chỉ tải khi mở (đều render có điều kiện).
 const ExamAnswerReviewModal = dynamic(
   () => import('@/components/student/exam-answer-review-modal').then((m) => m.ExamAnswerReviewModal),
   { ssr: false },
@@ -31,42 +36,18 @@ const ExamTutorDrawer = dynamic(
   { ssr: false },
 );
 
-export type ExamResultRecord = {
-  id: string;
-  examId: string;
-  examTitle: string;
-  subjectName: string;
-  attemptNo: number;
-  submittedAt: string | null;
-  status: 'in_progress' | 'pending_grading' | 'completed' | 'voided';
-  totalScore: number | null;
-  objectiveScore: number | null;
-  subjectiveScore: number | null;
-  feedback: string | null;
-  isPassed: boolean;
-  showAnswersAfterSubmit?: boolean;
-  releasedAt?: string | null;
-};
-
-export type AssignmentResultRecord = {
-  id: string;
-  assignmentId: string;
-  assignmentTitle: string;
-  className: string;
-  subjectName: string;
-  submittedAt: string;
-  grade: number | null;
-  maxScore: number;
-  feedback: string | null;
-  status: string;
-};
-
 type Props = {
   examResults: ExamResultRecord[];
+  examSummaries?: ExamFinalSummary[];
   assignmentResults: AssignmentResultRecord[];
+  stats: StudentResultsStats;
 };
 
-export function StudentResultsClient({ examResults, assignmentResults }: Props) {
+export function StudentResultsClient({
+  examResults,
+  assignmentResults,
+  stats,
+}: Props) {
   const [activeTab, setActiveTab] = useState<'exams' | 'assignments'>('exams');
   const [examFilter, setExamFilter] = useState<'all' | 'passed' | 'failed' | 'pending'>('all');
   const [reviewItem, setReviewItem] = useState<ExamResultRecord | null>(null);
@@ -83,65 +64,46 @@ export function StudentResultsClient({ examResults, assignmentResults }: Props) 
     });
   }, [examResults, examFilter]);
 
-  // Thống kê chung chuẩn hóa
-  const stats = useMemo(() => {
-    const scoredExams = examResults.filter(
-      (e) => e.totalScore !== null && Number.isFinite(Number(e.totalScore))
-    );
-    const totalScoreSum = scoredExams.reduce((sum, e) => sum + (Number(e.totalScore) || 0), 0);
-    const averageScore = scoredExams.length > 0 ? (totalScoreSum / scoredExams.length).toFixed(1) : '0.0';
-    const passedCount = scoredExams.filter((e) => (Number(e.totalScore) || 0) >= 5.0).length;
-    const failedCount = scoredExams.filter((e) => (Number(e.totalScore) || 0) < 5.0).length;
-    const passRate =
-      scoredExams.length > 0
-        ? Math.round((passedCount / scoredExams.length) * 100)
-        : 0;
-
-    const pendingCount = examResults.filter(
-      (e) => e.totalScore === null || e.status === 'pending_grading'
-    ).length;
-
-    return {
-      averageScore,
-      scoredCount: scoredExams.length,
-      passedCount,
-      failedCount,
-      pendingCount,
-      passRate,
-      assignmentCount: assignmentResults.length,
-      totalExamsCount: examResults.length,
-    };
-  }, [examResults, assignmentResults]);
-
   function formatDate(iso: string | null) {
     if (!iso) return 'Chưa ghi nhận';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return 'Chưa ghi nhận';
     return new Intl.DateTimeFormat('vi-VN', {
       day: '2-digit',
       month: '2-digit',
       year: 'numeric',
       hour: '2-digit',
       minute: '2-digit',
-    }).format(new Date(iso));
+    }).format(d);
+  }
+
+  function formatScore(val: number | null) {
+    if (val === null || !Number.isFinite(val)) return '—';
+    return Number(val).toLocaleString('vi-VN', {
+      minimumFractionDigits: 0,
+      maximumFractionDigits: 2,
+    });
   }
 
   return (
     <div className="space-y-6">
-      {/* Metric Cards Tổng quan */}
-      <div className="grid gap-4 sm:grid-cols-4 items-stretch">
+      {/* 4 Thẻ KPI Tổng quan — đọc trực tiếp từ Single Source of Truth */}
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 items-stretch">
         <Card className="h-full flex flex-col justify-between rounded-2xl border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111C2D]">
           <CardContent className="flex items-center gap-4 p-5 h-full">
-            <div className="grid size-12 place-items-center rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400">
+            <div className="grid size-12 shrink-0 place-items-center rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400">
               <Trophy className="size-6" />
             </div>
-            <div>
+            <div className="min-w-0">
               <p className="text-xs font-bold uppercase tracking-wide text-slate-600 dark:text-slate-200">
                 ĐIỂM TRUNG BÌNH THI
               </p>
-              <p className="text-2xl font-bold text-amber-600 dark:text-amber-400">
-                {stats.averageScore} <span className="text-xs font-normal text-slate-500">/ 10</span>
+              <p className="text-2xl font-bold tabular-nums text-amber-600 dark:text-amber-400">
+                {stats.averageExamScoreDisplay}{' '}
+                <span className="text-xs font-normal text-slate-500">/ 10</span>
               </p>
               <p className="text-xs text-slate-600 dark:text-slate-300">
-                Từ {stats.scoredCount} bài thi có điểm
+                Từ {stats.gradedExamCount} đề thi có điểm chính thức
               </p>
             </div>
           </CardContent>
@@ -149,18 +111,18 @@ export function StudentResultsClient({ examResults, assignmentResults }: Props) 
 
         <Card className="h-full flex flex-col justify-between rounded-2xl border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111C2D]">
           <CardContent className="flex items-center gap-4 p-5 h-full">
-            <div className="grid size-12 place-items-center rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+            <div className="grid size-12 shrink-0 place-items-center rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
               <CheckCircle2 className="size-6" />
             </div>
-            <div>
+            <div className="min-w-0">
               <p className="text-xs font-bold uppercase tracking-wide text-slate-600 dark:text-slate-200">
                 TỶ LỆ ĐẠT (≥ 5.0)
               </p>
-              <p className="text-2xl font-bold text-slate-900 dark:text-white">
+              <p className="text-2xl font-bold tabular-nums text-slate-900 dark:text-white">
                 {stats.passRate}%
               </p>
               <p className="text-xs text-slate-600 dark:text-slate-300">
-                {stats.passedCount} / {stats.scoredCount} lượt thi đạt
+                {stats.passedExamCount} / {stats.gradedExamCount} đề thi đạt
               </p>
             </div>
           </CardContent>
@@ -168,15 +130,15 @@ export function StudentResultsClient({ examResults, assignmentResults }: Props) 
 
         <Card className="h-full flex flex-col justify-between rounded-2xl border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111C2D]">
           <CardContent className="flex items-center gap-4 p-5 h-full">
-            <div className="grid size-12 place-items-center rounded-xl bg-sky-500/15 text-sky-600 dark:text-sky-400">
+            <div className="grid size-12 shrink-0 place-items-center rounded-xl bg-sky-500/15 text-sky-600 dark:text-sky-400">
               <FileCheck2 className="size-6" />
             </div>
-            <div>
+            <div className="min-w-0">
               <p className="text-xs font-bold uppercase tracking-wide text-slate-600 dark:text-slate-200">
                 BÀI TẬP ĐÃ NỘP
               </p>
-              <p className="text-2xl font-bold text-slate-900 dark:text-white">
-                {stats.assignmentCount}
+              <p className="text-2xl font-bold tabular-nums text-slate-900 dark:text-white">
+                {stats.submittedAssignmentCount}
               </p>
               <p className="text-xs text-slate-600 dark:text-slate-300">Bài tập các lớp đang học</p>
             </div>
@@ -185,15 +147,15 @@ export function StudentResultsClient({ examResults, assignmentResults }: Props) 
 
         <Card className="h-full flex flex-col justify-between rounded-2xl border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111C2D]">
           <CardContent className="flex items-center gap-4 p-5 h-full">
-            <div className="grid size-12 place-items-center rounded-xl bg-purple-500/15 text-purple-600 dark:text-purple-400">
+            <div className="grid size-12 shrink-0 place-items-center rounded-xl bg-purple-500/15 text-purple-600 dark:text-purple-400">
               <GraduationCap className="size-6" />
             </div>
-            <div>
+            <div className="min-w-0">
               <p className="text-xs font-bold uppercase tracking-wide text-slate-600 dark:text-slate-200">
                 TỔNG LƯỢT THI
               </p>
-              <p className="text-2xl font-bold text-slate-900 dark:text-white">
-                {stats.totalExamsCount}
+              <p className="text-2xl font-bold tabular-nums text-slate-900 dark:text-white">
+                {stats.totalAttemptCount}
               </p>
               <p className="text-xs text-slate-600 dark:text-slate-300">Đã nộp bài thành công</p>
             </div>
@@ -203,11 +165,11 @@ export function StudentResultsClient({ examResults, assignmentResults }: Props) 
 
       {/* Main Switcher: Kết quả Đề thi vs Bài tập */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between border-b border-slate-200 dark:border-slate-800 pb-4">
-        <div className="inline-flex items-center gap-1.5 rounded-full bg-slate-200/80 dark:bg-[#111C2D] p-1.5 border border-slate-300/80 dark:border-slate-800">
+        <div className="inline-flex items-center gap-1.5 rounded-full bg-slate-200/80 dark:bg-[#111C2D] p-1.5 border border-slate-300/80 dark:border-slate-800 self-start">
           <button
             type="button"
             onClick={() => setActiveTab('exams')}
-            className={`inline-flex items-center gap-2 rounded-full px-5 py-2 text-xs font-semibold transition-all duration-200 ${
+            className={`inline-flex items-center gap-2 rounded-full px-5 py-2 text-xs font-semibold transition-all duration-200 cursor-pointer ${
               activeTab === 'exams'
                 ? '!bg-blue-600 !text-white shadow-md shadow-blue-600/30 ring-1 ring-blue-400/40'
                 : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
@@ -220,7 +182,7 @@ export function StudentResultsClient({ examResults, assignmentResults }: Props) 
           <button
             type="button"
             onClick={() => setActiveTab('assignments')}
-            className={`inline-flex items-center gap-2 rounded-full px-5 py-2 text-xs font-semibold transition-all duration-200 ${
+            className={`inline-flex items-center gap-2 rounded-full px-5 py-2 text-xs font-semibold transition-all duration-200 cursor-pointer ${
               activeTab === 'assignments'
                 ? '!bg-blue-600 !text-white shadow-md shadow-blue-600/30 ring-1 ring-blue-400/40'
                 : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
@@ -232,11 +194,11 @@ export function StudentResultsClient({ examResults, assignmentResults }: Props) 
         </div>
 
         {activeTab === 'exams' && (
-          <div className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111C2D] p-1 text-xs">
+          <div className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111C2D] p-1 text-xs">
             <button
               type="button"
               onClick={() => setExamFilter('all')}
-              className={`rounded-md px-3 py-1 font-medium transition ${
+              className={`rounded-md px-3 py-1 font-medium transition cursor-pointer ${
                 examFilter === 'all'
                   ? 'bg-blue-600 text-white font-semibold'
                   : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
@@ -247,35 +209,35 @@ export function StudentResultsClient({ examResults, assignmentResults }: Props) 
             <button
               type="button"
               onClick={() => setExamFilter('passed')}
-              className={`rounded-md px-3 py-1 font-medium transition ${
+              className={`rounded-md px-3 py-1 font-medium transition cursor-pointer ${
                 examFilter === 'passed'
                   ? 'bg-emerald-600 text-white font-semibold'
                   : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
               }`}
             >
-              Đạt (≥5.0) ({stats.passedCount})
+              Đạt (≥5.0) ({stats.passedAttemptCount})
             </button>
             <button
               type="button"
               onClick={() => setExamFilter('failed')}
-              className={`rounded-md px-3 py-1 font-medium transition ${
+              className={`rounded-md px-3 py-1 font-medium transition cursor-pointer ${
                 examFilter === 'failed'
                   ? 'bg-rose-600 text-white font-semibold'
                   : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
               }`}
             >
-              Chưa đạt (&lt;5.0) ({stats.failedCount})
+              Chưa đạt (&lt;5.0) ({stats.failedAttemptCount})
             </button>
             <button
               type="button"
               onClick={() => setExamFilter('pending')}
-              className={`rounded-md px-3 py-1 font-medium transition ${
+              className={`rounded-md px-3 py-1 font-medium transition cursor-pointer ${
                 examFilter === 'pending'
                   ? 'bg-amber-600 text-white font-semibold'
                   : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
               }`}
             >
-              Chờ chấm ({stats.pendingCount})
+              Chờ chấm ({stats.pendingAttemptCount})
             </button>
           </div>
         )}
@@ -291,48 +253,91 @@ export function StudentResultsClient({ examResults, assignmentResults }: Props) 
                   <Trophy className="size-6" />
                 </div>
                 <h3 className="mt-4 font-bold text-slate-900 dark:text-white">
-                  Chưa có kết quả thi nào
+                  {examResults.length === 0
+                    ? 'Chưa có kết quả thi nào'
+                    : 'Không có lượt thi phù hợp bộ lọc này'}
                 </h3>
                 <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
-                  Sau khi nộp bài thi và hệ thống công bố điểm, kết quả của bạn sẽ hiển thị tại đây.
+                  {examResults.length === 0
+                    ? 'Sau khi nộp bài thi và hệ thống công bố điểm, kết quả của bạn sẽ hiển thị tại đây.'
+                    : 'Hãy chọn bộ lọc khác hoặc xem tab "Tất cả" để xem toàn bộ lịch sử làm bài.'}
                 </p>
-                <Link
-                  href="/student/exams"
-                  className="mt-4 inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
-                >
-                  Vào phòng thi trực tuyến
-                </Link>
+                {examResults.length === 0 ? (
+                  <Link
+                    href="/student/exams"
+                    className="mt-4 inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+                  >
+                    Vào phòng thi trực tuyến
+                  </Link>
+                ) : (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setExamFilter('all')}
+                    className="mt-4 text-xs"
+                  >
+                    Hiển thị tất cả ({examResults.length})
+                  </Button>
+                )}
               </CardContent>
             </Card>
           ) : (
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 items-stretch">
               {filteredExams.map((item) => {
                 const hasScore = item.status === 'completed' && item.totalScore !== null;
+                const isMultiAttemptExam = item.maxAttempts > 1 || item.usedAttempts > 1;
 
                 return (
                   <Card
                     key={item.id}
-                    className="flex flex-col justify-between h-full rounded-2xl border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111C2D] transition hover:shadow-md"
+                    className={`flex flex-col justify-between h-full rounded-2xl bg-white dark:bg-[#111C2D] transition hover:shadow-md ${
+                      item.isFinalResult
+                        ? 'border-amber-300/90 dark:border-amber-500/40 ring-1 ring-amber-400/20'
+                        : 'border-slate-200 dark:border-slate-800'
+                    }`}
                   >
                     <CardHeader className="p-5 pb-3">
-                      <div className="flex items-start justify-between gap-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
                         <Badge
                           variant="secondary"
                           className="bg-blue-50 text-blue-700 dark:bg-blue-950/80 dark:text-blue-300 text-[11px]"
                         >
                           {item.subjectName}
                         </Badge>
-                        <Badge
-                          variant="outline"
-                          className="border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 text-[11px]"
-                        >
-                          Lần thi {item.attemptNo}
-                        </Badge>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Badge
+                            variant="outline"
+                            className="border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 text-[11px]"
+                          >
+                            Lượt #{item.attemptNo} / {item.maxAttempts}
+                          </Badge>
+                          {item.isExhaustedAttempts && (
+                            <Badge className="bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 text-[10px]">
+                              Hết lượt
+                            </Badge>
+                          )}
+                        </div>
                       </div>
 
-                      <CardTitle className="mt-3 text-base font-bold text-slate-900 dark:text-white line-clamp-2 min-h-[3rem]">
-                        {item.examTitle}
-                      </CardTitle>
+                      {item.isFinalResult && hasScore && (
+                        <div className="mt-2.5 flex items-center gap-1.5">
+                          <Badge className="gap-1 bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-500/35 text-[10px] font-semibold">
+                            <Award className="size-3" />
+                            <span>
+                              {isMultiAttemptExam
+                                ? 'Kết quả cuối cùng · Điểm cao nhất'
+                                : 'Kết quả cuối cùng'}
+                            </span>
+                          </Badge>
+                        </div>
+                      )}
+
+                      <div className="mt-2.5 min-h-[3rem]">
+                        <CardTitle className="text-base font-bold leading-snug text-slate-900 dark:text-white line-clamp-2">
+                          {item.examTitle}
+                        </CardTitle>
+                      </div>
                       <CardDescription className="text-xs text-slate-600 dark:text-slate-300">
                         Nộp lúc: {formatDate(item.submittedAt)}
                       </CardDescription>
@@ -340,15 +345,25 @@ export function StudentResultsClient({ examResults, assignmentResults }: Props) 
 
                     <CardContent className="p-5 pt-0 flex flex-1 flex-col justify-between">
                       <div>
-                        <div className="rounded-xl border border-slate-100 dark:border-slate-800/80 bg-slate-50/60 dark:bg-slate-900/40 p-4">
+                        <div className="rounded-xl border border-slate-100 dark:border-slate-800/80 bg-slate-50/70 dark:bg-slate-900/40 p-4">
                           {item.status === 'pending_grading' ? (
-                            <div className="flex items-center justify-between">
-                              <span className="text-xs font-medium text-amber-700 dark:text-amber-400">
-                                Đang chờ giảng viên chấm
-                              </span>
-                              <Badge className="bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30 text-xs">
-                                Chờ chấm
-                              </Badge>
+                            <div className="space-y-2">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-xs font-medium text-amber-700 dark:text-amber-400">
+                                  Đang chờ giảng viên chấm tự luận
+                                </span>
+                                <Badge className="bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30 text-xs shrink-0">
+                                  Chờ chấm
+                                </Badge>
+                              </div>
+                              {item.hasObjective && item.objectiveScore !== null && (
+                                <p className="border-t border-slate-200/70 dark:border-slate-800/70 pt-2 text-[11px] text-slate-600 dark:text-slate-300">
+                                  Điểm trắc nghiệm tạm tính:{' '}
+                                  <strong className="text-slate-900 dark:text-white">
+                                    {formatScore(item.objectiveScore)} điểm
+                                  </strong>
+                                </p>
+                              )}
                             </div>
                           ) : hasScore ? (
                             <div>
@@ -358,7 +373,7 @@ export function StudentResultsClient({ examResults, assignmentResults }: Props) 
                                 </span>
                                 <div className="flex items-baseline gap-1">
                                   <span
-                                    className={`text-2xl font-bold ${
+                                    className={`text-2xl font-bold tabular-nums ${
                                       item.isPassed
                                         ? 'text-emerald-600 dark:text-emerald-400'
                                         : 'text-rose-600 dark:text-rose-400'
@@ -370,9 +385,19 @@ export function StudentResultsClient({ examResults, assignmentResults }: Props) 
                                 </div>
                               </div>
 
-                              <div className="mt-2 flex items-center justify-between border-t border-slate-200/60 dark:border-slate-800/60 pt-2 text-[11px] text-slate-600 dark:text-slate-300">
-                                <span>Trắc nghiệm: {item.objectiveScore ?? 0}</span>
-                                <span>Tự luận: {item.subjectiveScore ?? 0}</span>
+                              <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5 border-t border-slate-200/60 dark:border-slate-800/60 pt-2 text-[11px] text-slate-600 dark:text-slate-300">
+                                <span>
+                                  Trắc nghiệm:{' '}
+                                  <strong className="text-slate-800 dark:text-slate-100">
+                                    {item.hasObjective ? formatScore(item.objectiveScore) : '—'}
+                                  </strong>
+                                </span>
+                                <span>
+                                  Tự luận:{' '}
+                                  <strong className="text-slate-800 dark:text-slate-100">
+                                    {item.hasSubjective ? formatScore(item.subjectiveScore) : '—'}
+                                  </strong>
+                                </span>
                                 <Badge
                                   className={`text-[10px] ${
                                     item.isPassed
@@ -398,8 +423,8 @@ export function StudentResultsClient({ examResults, assignmentResults }: Props) 
 
                       <div className="mt-auto pt-4 flex flex-col gap-2">
                         <div className="flex items-center gap-2">
-                          {(item.status === 'completed' || item.status === 'pending_grading') && (
-                            item.showAnswersAfterSubmit !== false ? (
+                          {(item.status === 'completed' || item.status === 'pending_grading') &&
+                            (item.showAnswersAfterSubmit !== false ? (
                               <Button
                                 type="button"
                                 size="sm"
@@ -415,8 +440,7 @@ export function StudentResultsClient({ examResults, assignmentResults }: Props) 
                                 <Lock className="size-3 text-slate-400" />
                                 <span>Đáp án đang ẩn</span>
                               </div>
-                            )
-                          )}
+                            ))}
 
                           <Button
                             type="button"
@@ -488,13 +512,19 @@ export function StudentResultsClient({ examResults, assignmentResults }: Props) 
                         variant="outline"
                         className="border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 text-[11px]"
                       >
-                        Đã nộp
+                        {sub.status === 'graded'
+                          ? 'Đã chấm'
+                          : sub.status === 'late'
+                            ? 'Nộp muộn'
+                            : 'Đã nộp'}
                       </Badge>
                     </div>
 
-                    <CardTitle className="mt-3 text-base font-bold text-slate-900 dark:text-white line-clamp-2 min-h-[3rem]">
-                      {sub.assignmentTitle}
-                    </CardTitle>
+                    <div className="mt-3 min-h-[3rem]">
+                      <CardTitle className="text-base font-bold leading-snug text-slate-900 dark:text-white line-clamp-2">
+                        {sub.assignmentTitle}
+                      </CardTitle>
+                    </div>
                     <CardDescription className="text-xs text-slate-600 dark:text-slate-300">
                       Nộp lúc: {formatDate(sub.submittedAt)}
                     </CardDescription>
@@ -509,8 +539,8 @@ export function StudentResultsClient({ examResults, assignmentResults }: Props) 
                               Điểm số:
                             </span>
                             <div className="flex items-baseline gap-1">
-                              <span className="text-2xl font-bold text-blue-600 dark:text-blue-400">
-                                {sub.grade}
+                              <span className="text-2xl font-bold tabular-nums text-blue-600 dark:text-blue-400">
+                                {formatScore(sub.grade)}
                               </span>
                               <span className="text-xs text-slate-500">/ {sub.maxScore}</span>
                             </div>
@@ -550,6 +580,7 @@ export function StudentResultsClient({ examResults, assignmentResults }: Props) 
           )}
         </div>
       )}
+
       {/* Modal Xem chi tiết bài làm */}
       {reviewItem && (
         <ExamAnswerReviewModal

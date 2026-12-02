@@ -13,11 +13,16 @@ export type MaterialActionResult = {
 
 const COURSE_MATERIALS_BUCKET = 'course_materials';
 const MAX_FILE_SIZE_BYTES = 50 * 1024 * 1024; // 50 MB
+const UUID_RE = /^[0-9a-f-]{36}$/i;
 
 export async function uploadClassMaterialAction(
   classId: string,
   formData: FormData,
 ): Promise<MaterialActionResult> {
+  if (!UUID_RE.test(classId)) {
+    return { status: 'error', message: 'Mã lớp học không hợp lệ.' };
+  }
+
   const { user, role } = await getCurrentUserWithRole();
 
   if (!user) {
@@ -125,6 +130,10 @@ export async function deleteClassMaterialAction(
   materialId: string,
   classId: string,
 ): Promise<MaterialActionResult> {
+  if (!UUID_RE.test(materialId) || !UUID_RE.test(classId)) {
+    return { status: 'error', message: 'Mã tài liệu hoặc lớp học không hợp lệ.' };
+  }
+
   const { user, role } = await getCurrentUserWithRole();
 
   if (!user) {

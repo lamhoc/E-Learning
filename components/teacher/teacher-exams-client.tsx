@@ -479,9 +479,11 @@ export function TeacherExamsClient({ exams }: Props) {
                   {getStatusBadge(exam.status)}
                 </div>
 
-                <CardTitle className="mt-3 text-base font-bold text-slate-900 dark:text-white group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors line-clamp-2 min-h-[3rem]">
-                  {exam.title}
-                </CardTitle>
+                <div className="mt-3 min-h-[3rem]">
+                  <CardTitle className="text-base font-bold text-slate-900 dark:text-white group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors line-clamp-2">
+                    {exam.title}
+                  </CardTitle>
+                </div>
                 <CardDescription className="text-xs text-slate-600 dark:text-slate-300">
                   Tạo ngày: {formatDate(exam.created_at)}
                 </CardDescription>

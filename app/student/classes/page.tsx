@@ -39,7 +39,9 @@ function ClassCard({ classItem }: { classItem: StudentClass }) {
       </CardHeader>
       <CardContent className="flex flex-1 flex-col justify-between p-5 pt-0">
         <div>
-          <h3 className="text-base font-bold text-slate-900 dark:text-white line-clamp-2 min-h-[3rem]">{classItem.name}</h3>
+          <div className="min-h-[3rem]">
+            <h3 className="text-base font-bold text-slate-900 dark:text-white line-clamp-2">{classItem.name}</h3>
+          </div>
           <p className="mt-1 text-sm text-slate-600 dark:text-slate-300 font-medium">
             {getRelatedName(classItem.subject) || 'Môn học đại cương'}
           </p>

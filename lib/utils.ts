@@ -6,7 +6,7 @@ export { cn } from "cn";
  */
 export function sanitizeVietnameseText(text?: string | null): string {
   if (!text) return '';
-  let str = String(text).replace(/[\u0000\ufffd]/g, '').normalize('NFC');
+  const str = String(text).replace(/[\u0000\ufffd]/g, '').normalize('NFC');
   return str
     .replace(/Gi\?ng\s*vi\?n\s*demo/gi, 'Giảng viên demo')
     .replace(/Gi\?ng\s*vi\?n/gi, 'Giảng viên')

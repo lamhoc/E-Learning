@@ -32,6 +32,34 @@ export type AiCompletionResult = {
   isTruncated?: boolean;
 };
 
+/**
+ * Lỗi giới hạn tần suất có kèm thời gian chờ khuyến nghị từ cổng AI (402/429).
+ */
+export class AiRateLimitError extends Error {
+  readonly retryAfterSeconds: number;
+  readonly status: number;
+
+  constructor(message: string, retryAfterSeconds: number, status = 429) {
+    super(message);
+    this.name = 'AiRateLimitError';
+    this.retryAfterSeconds = retryAfterSeconds;
+    this.status = status;
+  }
+}
+
+function parseRetryAfterSeconds(bodyText: string, headerVal: string | null): number | null {
+  if (headerVal) {
+    const parsed = Number(headerVal);
+    if (Number.isFinite(parsed) && parsed > 0) return Math.ceil(parsed);
+  }
+  const m = /(?:retry after|wait)\s+(\d+)\s*(?:s|sec|seconds?)/i.exec(bodyText);
+  if (m && m[1]) {
+    const sec = parseInt(m[1], 10);
+    if (Number.isFinite(sec) && sec > 0) return sec;
+  }
+  return null;
+}
+
 // Danh sách các model Groq còn hoạt động ổn định theo thứ tự ưu tiên giảm dần (mỗi model có hạn mức TPM/RPM riêng)
 const DEFAULT_CANDIDATE_MODELS: string[] = [
   'llama-3.3-70b-versatile',
@@ -46,15 +74,49 @@ const DEFAULT_GEMINI_CANDIDATE_MODELS: string[] = [
   'gemini-2.0-flash',
 ];
 
-// Các model hỗ trợ trần token lớn 8192 tokens
-const HIGH_CAPACITY_MODELS = new Set([
-  'gemini-2.5-flash',
-  'gemini-2.0-flash',
-  'llama-3.3-70b-versatile',
-  'meta-llama/llama-4-scout-17b-16e-instruct',
-  'llama-3.1-8b-instant',
-  'qwen/qwen3-32b',
-]);
+// Trần max_tokens an toàn riêng cho từng model (tránh lỗi 400 max_tokens exceeds limit & 429 TPM)
+const MODEL_SAFE_MAX_TOKENS: Record<string, number> = {
+  'gemini-2.5-flash': 4096,
+  'gemini-2.0-flash': 4096,
+  'llama-3.3-70b-versatile': 4096,
+  'meta-llama/llama-4-scout-17b-16e-instruct': 4096,
+  'qwen/qwen3-32b': 4096,
+  'llama-3.1-8b-instant': 2048,
+};
+
+/**
+ * Tính mức max_tokens an toàn tương thích từng model.
+ * - `llama-3.1-8b-instant`: luôn cap tối đa 2048.
+ * - Các model 4096 mặc định: cap tối đa 4096 (trừ khi Gemini nhận explicit > 4096 cho tác vụ sinh đề dài).
+ */
+export function resolveSafeMaxTokens(model: string, requested?: number): number {
+  const lower = model.toLowerCase();
+  if (lower.includes('llama-3.1-8b-instant')) {
+    return Math.min(requested ?? 2048, 2048);
+  }
+  if (lower.includes('gemini')) {
+    return Math.min(requested ?? 4096, 8192);
+  }
+  const modelLimit = MODEL_SAFE_MAX_TOKENS[model] ?? 4096;
+  return Math.min(requested ?? modelLimit, modelLimit);
+}
+
+/**
+ * Thực thi `fetch` có `AbortController` timeout sạch sẽ (dọn timer ngay khi xong).
+ */
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs: number
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 /**
  * Loại bỏ thẻ suy nghĩ <think>...</think> (từ các mô hình như Qwen, DeepSeek...)
@@ -121,9 +183,19 @@ export function sanitizeChatHistory(
     return systemMsg ? [systemMsg] : [];
   }
 
-  // Bước 2: Gộp các tin nhắn có cùng role đứng liền kề
+  // Bước 2: Cắt bỏ toàn bộ tin nhắn 'assistant' đứng trước tin nhắn 'user' đầu tiên (như bong bóng lời chào mặc định)
+  let trimmedLead = [...chatMsgs];
+  while (trimmedLead.length > 0 && trimmedLead[0].role === 'assistant') {
+    trimmedLead = trimmedLead.slice(1);
+  }
+
+  if (trimmedLead.length === 0) {
+    return systemMsg ? [systemMsg] : [];
+  }
+
+  // Bước 3: Gộp các tin nhắn có cùng role đứng liền kề -> luôn xen kẽ user -> assistant -> user
   const merged: AiChatMessage[] = [];
-  for (const m of chatMsgs) {
+  for (const m of trimmedLead) {
     const last = merged[merged.length - 1];
     if (last && last.role === m.role) {
       last.content = `${last.content}\n\n${m.content}`;
@@ -132,28 +204,26 @@ export function sanitizeChatHistory(
     }
   }
 
-  // Bước 3: Sliding window thông minh: tối đa 10 tin gần nhất
-  let windowed = merged.slice(-10);
+  // Bước 4: Sliding window thông minh: tối đa 8 tin nhắn gần nhất để không chạm trần TPM 429 ở lượt 2-3
+  let windowed = merged.slice(-8);
 
-  // Đảm bảo tin đầu tiên của chat window là 'user' (nếu là assistant đứng đầu thì bỏ)
-  if (windowed.length > 0 && windowed[0].role === 'assistant') {
+  // Đảm bảo tin đầu tiên của chat window luôn là 'user'
+  while (windowed.length > 0 && windowed[0].role === 'assistant') {
     windowed = windowed.slice(1);
   }
 
-  // Bước 4: Giới hạn tổng ký tự ~12.000 ký tự để không vượt Token-Per-Minute (TPM)
-  const MAX_TOTAL_CHARS = 12000;
+  // Bước 5: Giới hạn tổng ký tự dưới 8.000 ký tự để không vượt Token-Per-Minute (TPM) của Groq
+  const MAX_TOTAL_CHARS = 8000;
   let totalChars = windowed.reduce((sum, m) => sum + m.content.length, 0);
 
-  while (totalChars > MAX_TOTAL_CHARS && windowed.length > 2) {
-    // Cắt bớt cặp tin nhắn cũ nhất (user + assistant) từ đầu
+  while (totalChars > MAX_TOTAL_CHARS && windowed.length > 1) {
+    // Cắt bớt cặp tin nhắn cũ nhất (user + assistant) từ đầu, luôn giữ ít nhất tin user cuối cùng
     const removed1 = windowed.shift();
-    const removed2 = windowed.shift();
-    totalChars -= (removed1?.content.length || 0) + (removed2?.content.length || 0);
+    totalChars -= removed1?.content.length || 0;
 
-    // Đảm bảo tin đầu tiên luôn là 'user'
-    if (windowed.length > 0 && windowed[0].role === 'assistant') {
-      const removedLead = windowed.shift();
-      totalChars -= removedLead?.content.length || 0;
+    if (windowed.length > 1 && windowed[0].role === 'assistant') {
+      const removed2 = windowed.shift();
+      totalChars -= removed2?.content.length || 0;
     }
   }
 
@@ -249,37 +319,40 @@ export async function callGoogleGeminiChatCompletion(options: AiCompletionOption
   const filteredGeminiModels = candidateModels.filter((m) => !skipSet.has(m));
   const modelsToTry = filteredGeminiModels.length > 0 ? filteredGeminiModels : candidateModels;
 
-  const maxTokens = options.max_tokens ?? 8192;
-  const timeoutMs = options.requestTimeoutMs ?? 20000;
-
-  const payload: Record<string, unknown> = {
-    contents,
-    generationConfig: {
-      temperature: options.temperature ?? 0.35,
-      maxOutputTokens: maxTokens,
-      ...(options.response_format?.type === 'json_object' ? { responseMimeType: 'application/json' } : {}),
-    },
-  };
-
-  if (systemInstructionText) {
-    payload.systemInstruction = {
-      parts: [{ text: systemInstructionText }],
-    };
-  }
+  const timeoutMs = options.requestTimeoutMs ?? 10000;
 
   let lastError: unknown = null;
 
   for (const model of modelsToTry) {
+    const maxTokens = resolveSafeMaxTokens(model, options.max_tokens);
+    const payload: Record<string, unknown> = {
+      contents,
+      generationConfig: {
+        temperature: options.temperature ?? 0.35,
+        maxOutputTokens: maxTokens,
+        ...(options.response_format?.type === 'json_object' ? { responseMimeType: 'application/json' } : {}),
+      },
+    };
+
+    if (systemInstructionText) {
+      payload.systemInstruction = {
+        parts: [{ text: systemInstructionText }],
+      };
+    }
+
     try {
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
+      const res = await fetchWithTimeout(
+        url,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(payload),
         },
-        body: JSON.stringify(payload),
-        signal: AbortSignal.timeout(timeoutMs),
-      });
+        timeoutMs
+      );
 
       if (!res.ok) {
         const errText = await res.text().catch(() => '');
@@ -426,43 +499,48 @@ export async function callGroqChatCompletion(options: AiCompletionOptions): Prom
   const filteredCandidates = rawCandidates.filter((m) => !skipSet.has(m));
   const candidateList = filteredCandidates.length > 0 ? filteredCandidates : rawCandidates;
 
-  const timeoutMs = options.requestTimeoutMs ?? 18000;
+  const timeoutMs = options.requestTimeoutMs ?? 10000;
   let hasTriedDiscovery = false;
   let lastError: unknown = null;
   const rateLimitedModels: string[] = [];
 
   const invokeGroqModel = async (currentModel: string): Promise<AiCompletionResult | null> => {
-    const isHighCapacity = HIGH_CAPACITY_MODELS.has(currentModel);
-    const maxTokens = options.max_tokens ?? (isHighCapacity ? 8192 : 4096);
+    const maxTokens = resolveSafeMaxTokens(currentModel, options.max_tokens);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
 
-    const response = await groq.chat.completions.create(
-      {
-        model: currentModel,
-        messages: options.messages,
-        temperature: options.temperature ?? 0.25,
-        max_tokens: maxTokens,
-        ...(options.response_format ? { response_format: options.response_format } : {}),
-      },
-      {
-        signal: AbortSignal.timeout(timeoutMs),
+    try {
+      const response = await groq.chat.completions.create(
+        {
+          model: currentModel,
+          messages: options.messages,
+          temperature: options.temperature ?? 0.25,
+          max_tokens: maxTokens,
+          ...(options.response_format ? { response_format: options.response_format } : {}),
+        },
+        {
+          signal: controller.signal,
+        }
+      );
+
+      const choice = response.choices?.[0];
+      const finishReason = choice?.finish_reason || undefined;
+      const rawText = choice?.message?.content?.trim() ?? '';
+      const text = stripThinkingTags(rawText);
+
+      if (text) {
+        cachedWorkingModel = currentModel;
+        return {
+          content: text,
+          modelUsed: currentModel,
+          finishReason,
+        };
       }
-    );
 
-    const choice = response.choices?.[0];
-    const finishReason = choice?.finish_reason || undefined;
-    const rawText = choice?.message?.content?.trim() ?? '';
-    const text = stripThinkingTags(rawText);
-
-    if (text) {
-      cachedWorkingModel = currentModel;
-      return {
-        content: text,
-        modelUsed: currentModel,
-        finishReason,
-      };
+      return null;
+    } finally {
+      clearTimeout(timer);
     }
-
-    return null;
   };
 
   for (let i = 0; i < candidateList.length; i++) {
@@ -535,12 +613,17 @@ export async function callGroqChatCompletion(options: AiCompletionOptions): Prom
  * - Ưu tiên 2: GET https://text.pollinations.ai/${encodeURIComponent(prompt)}?model=openai.
  */
 export async function callFreeAiChatCompletion(options: AiCompletionOptions): Promise<AiCompletionResult> {
-  // Cổng Free Gateway thường mất 18-30s cho các bài Tự luận dài kèm Rubric -> dùng tối thiểu 35s (vẫn an toàn trong maxDuration=60s)
-  const postTimeoutMs = Math.max(options.requestTimeoutMs ?? 20000, 35000);
-  const getTimeoutMs = options.requestTimeoutMs ?? 20000;
+  // Timeout linh hoạt: 18s mặc định cho chat nhanh, tối đa 35s nếu caller yêu cầu cho sinh câu hỏi tự luận dài
+  const postTimeoutMs = options.requestTimeoutMs
+    ? Math.min(Math.max(options.requestTimeoutMs, 18000), 35000)
+    : 22000;
+  const getTimeoutMs = options.requestTimeoutMs
+    ? Math.min(Math.max(options.requestTimeoutMs, 12000), 20000)
+    : 15000;
 
-  // 1. POST https://text.pollinations.ai/openai (tối giản payload để tránh lỗi 400)
+  // 1. POST https://text.pollinations.ai/openai (tối giản payload: KHÔNG truyền max_tokens tránh lỗi 400)
   const postEndpoint = 'https://text.pollinations.ai/openai';
+  const pollinationsKey = (process.env.POLLINATIONS_API_KEY || '').trim().replace(/^["']|["']$/g, '');
   const minimalPayload = {
     model: 'openai',
     messages: options.messages.map((m) => ({
@@ -549,15 +632,23 @@ export async function callFreeAiChatCompletion(options: AiCompletionOptions): Pr
     })),
   };
 
-  try {
-    const res = await fetch(postEndpoint, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
+  const invokePollinationsPost = async (): Promise<AiCompletionResult | { rateLimitedSeconds: number } | null> => {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+    };
+    if (pollinationsKey) {
+      headers.Authorization = `Bearer ${pollinationsKey}`;
+    }
+
+    const res = await fetchWithTimeout(
+      postEndpoint,
+      {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(minimalPayload),
       },
-      body: JSON.stringify(minimalPayload),
-      signal: AbortSignal.timeout(postTimeoutMs),
-    });
+      postTimeoutMs
+    );
 
     if (res.ok) {
       const rawBody = await res.text();
@@ -588,31 +679,70 @@ export async function callFreeAiChatCompletion(options: AiCompletionOptions): Pr
         };
       }
       console.error('[AI-Provider] Free Gateway POST trả về dữ liệu rỗng hoặc trang HTML.');
-    } else {
-      const errBody = await res.text().catch(() => '');
-      console.error(
-        `[AI-Provider] Free Gateway POST (${postEndpoint}) thất bại HTTP ${res.status}: ${errBody.slice(0, 240)}`
+      return null;
+    }
+
+    const errBody = await res.text().catch(() => '');
+    console.error(
+      `[AI-Provider] Free Gateway POST (${postEndpoint}) thất bại HTTP ${res.status}: ${errBody.slice(0, 240)}`
+    );
+
+    if (res.status === 402 || res.status === 429) {
+      const retrySec = parseRetryAfterSeconds(errBody, res.headers.get('retry-after')) ?? 30;
+      return { rateLimitedSeconds: retrySec };
+    }
+    return null;
+  };
+
+  try {
+    const firstAttempt = await invokePollinationsPost();
+    if (firstAttempt && 'content' in firstAttempt) {
+      return firstAttempt;
+    }
+    if (firstAttempt && 'rateLimitedSeconds' in firstAttempt) {
+      const waitSec = firstAttempt.rateLimitedSeconds;
+      // Nếu thời gian chờ khuyến nghị từ API ngắn (<= 12s), đợi hợp lệ rồi thử lại 1 lần
+      if (waitSec <= 12) {
+        console.warn(`[AI-Provider] Free Gateway yêu cầu đợi ${waitSec}s, tự động chờ và thử lại 1 lần...`);
+        await sleep((waitSec + 1) * 1000);
+        const retryAttempt = await invokePollinationsPost();
+        if (retryAttempt && 'content' in retryAttempt) {
+          return retryAttempt;
+        }
+      }
+      throw new AiRateLimitError(
+        `Cổng AI miễn phí đang tạm giới hạn tần suất (vui lòng đợi khoảng ${waitSec} giây rồi bấm "Thử gửi lại", hoặc cấu hình GEMINI_API_KEY / GROQ_API_KEY trong .env.local để chat liên tục không giới hạn).`,
+        waitSec,
+        429
       );
     }
   } catch (postErr) {
+    if (postErr instanceof AiRateLimitError) {
+      throw postErr;
+    }
     console.error(
       '[AI-Provider] Free Gateway POST gặp ngoại lệ:',
       postErr instanceof Error ? postErr.message : postErr
     );
   }
 
-  // 2. Dự phòng GET https://text.pollinations.ai/${encodeURIComponent(prompt)}?model=openai
-  // Giới hạn độ dài chuỗi đường dẫn <= 750 ký tự để không bị lỗi 404/414 do URL quá dài
+  // 2. Dự phòng GET https://text.pollinations.ai/${encodeURIComponent(compactPrompt)}?model=openai
+  // Rút gọn dưới 1.400 ký tự để tránh lỗi 414 URI Too Long nhưng vẫn giữ ngữ cảnh gần nhất
   try {
-    const latestUserMsg = [...options.messages].reverse().find((m) => m.role === 'user')?.content || '';
-    const compactPrompt = latestUserMsg.replace(/\s+/g, ' ').trim().slice(0, 750);
+    const nonSystem = options.messages.filter((m) => m.role !== 'system');
+    const latestUserMsg = [...nonSystem].reverse().find((m) => m.role === 'user')?.content || '';
+    const prevContext = nonSystem
+      .slice(-4, -1)
+      .map((m) => `${m.role === 'user' ? 'Người dùng' : 'AI'}: ${m.content.replace(/\s+/g, ' ').slice(0, 220)}`)
+      .join(' | ');
+    const combined = prevContext
+      ? `Ngữ cảnh trước: ${prevContext}. Yêu cầu mới nhất (trả lời tiếng Việt chi tiết, không bảng Markdown): ${latestUserMsg}`
+      : `Trả lời tiếng Việt chi tiết, rõ ràng: ${latestUserMsg}`;
+    const compactPrompt = combined.replace(/\s+/g, ' ').trim().slice(0, 1400);
 
     if (compactPrompt) {
       const getUrl = `https://text.pollinations.ai/${encodeURIComponent(compactPrompt)}?model=openai`;
-      const resGet = await fetch(getUrl, {
-        method: 'GET',
-        signal: AbortSignal.timeout(getTimeoutMs),
-      });
+      const resGet = await fetchWithTimeout(getUrl, { method: 'GET' }, getTimeoutMs);
 
       if (resGet.ok) {
         const rawText = (await resGet.text()).trim();
@@ -678,6 +808,9 @@ async function executeSingleTurn(options: AiCompletionOptions): Promise<AiComple
       try {
         return await callFreeAiChatCompletion(options);
       } catch (freeErr) {
+        if (freeErr instanceof AiRateLimitError) {
+          throw freeErr;
+        }
         const reason = freeErr instanceof Error ? freeErr.message : String(freeErr);
         gatewayErrors.push(`Free Gateway: ${reason}`);
         console.error('[AI-Provider] Cổng 3 Free Gateway thất bại:', reason);
@@ -701,7 +834,7 @@ export async function callAiChatCompletion(options: AiCompletionOptions): Promis
   const cleanOptions: AiCompletionOptions = {
     ...options,
     messages: sanitizedMessages.length > 0 ? sanitizedMessages : options.messages,
-    max_tokens: options.max_tokens ?? 8192,
+    max_tokens: options.max_tokens ?? 4096,
   };
 
   // Lấy câu hỏi user gần nhất để đánh giá độ trọn vẹn (ví dụ user hỏi "Tạo 10 câu...")
@@ -752,7 +885,7 @@ export async function callAiChatCompletion(options: AiCompletionOptions): Promis
       const contResult = await executeSingleTurn({
         ...cleanOptions,
         messages: sanitizeChatHistory(continuationMessages),
-        max_tokens: cleanOptions.max_tokens ?? 8192,
+        max_tokens: cleanOptions.max_tokens ?? 4096,
       });
 
       lastFinishReason = contResult.finishReason;
@@ -790,7 +923,7 @@ export async function callAiChatStream(
   const cleanOptions: AiCompletionOptions = {
     ...options,
     messages: sanitizedMessages.length > 0 ? sanitizedMessages : options.messages,
-    max_tokens: options.max_tokens ?? 8192,
+    max_tokens: options.max_tokens ?? 4096,
   };
 
   const { apiKey: groqKey, envModel: groqModel, baseUrl: groqBaseUrl } = getAiConfig();
@@ -799,13 +932,14 @@ export async function callAiChatStream(
   if (groqKey) {
     try {
       const groq = new Groq({ apiKey: groqKey, baseURL: groqBaseUrl });
-      let candidateList = await buildCandidateList(groqKey, groqBaseUrl, cleanOptions.preferredModel, groqModel);
+      const candidateList = await buildCandidateList(groqKey, groqBaseUrl, cleanOptions.preferredModel, groqModel);
       let hasTriedDiscovery = false;
 
       for (let i = 0; i < candidateList.length; i++) {
         const currentModel = candidateList[i];
-        const isHighCapacity = HIGH_CAPACITY_MODELS.has(currentModel);
-        const maxTokens = cleanOptions.max_tokens ?? (isHighCapacity ? 8192 : 4096);
+        const maxTokens = resolveSafeMaxTokens(currentModel, cleanOptions.max_tokens);
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), cleanOptions.requestTimeoutMs ?? 10000);
 
         try {
           const stream = await groq.chat.completions.create(
@@ -817,13 +951,15 @@ export async function callAiChatStream(
               stream: true,
             },
             {
-              signal: AbortSignal.timeout(15000),
+              signal: controller.signal,
             }
           );
 
+          clearTimeout(timer);
           cachedWorkingModel = currentModel;
           return { stream, modelUsed: currentModel };
         } catch (err: unknown) {
+          clearTimeout(timer);
           const errMsg = err instanceof Error ? err.message : String(err);
           const status = (err as { status?: number })?.status;
           console.warn(`[AI-Provider Stream] Model Groq "${currentModel}" thất bại (HTTP ${status || 'err'}): ${errMsg}`);

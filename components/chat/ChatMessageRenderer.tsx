@@ -7,7 +7,7 @@ import {
   decodeHtmlEntities,
   cleanInternalConfigTags,
   normalizeMathInput,
-} from '@/components/ui/math-text';
+} from '@/lib/math-utils';
 import { convertMarkdownTablesToLines } from '@/lib/anti-table-processor';
 import { balanceStreamingDelimiters } from '@/lib/ai-continuation';
 
@@ -278,7 +278,7 @@ function parseBlocks(rawText: string): BlockItem[] {
   // Gom toàn bộ khối $$...$$ nhiều dòng hoặc 1 dòng
   text = text.replace(/\$\$([\s\S]+?)\$\$/g, (_, mathExpr) => {
     const id = mathBlocks.length;
-    let expr = mathExpr.replace(/\\\\([a-zA-Z]+)/g, '\\$1').trim();
+    const expr = mathExpr.replace(/\\\\([a-zA-Z]+)/g, '\\$1').trim();
     mathBlocks.push(expr);
     return `\n\n__MATH_BLOCK_${id}__\n\n`;
   });
@@ -286,7 +286,7 @@ function parseBlocks(rawText: string): BlockItem[] {
   // Gom toàn bộ khối \[...\] hoặc \\\[...\\\] nhiều dòng hoặc 1 dòng
   text = text.replace(/(?:\\{1,2}\[)([\s\S]+?)(?:\\{1,2}\])/g, (_, mathExpr) => {
     const id = mathBlocks.length;
-    let expr = mathExpr.replace(/\\\\([a-zA-Z]+)/g, '\\$1').trim();
+    const expr = mathExpr.replace(/\\\\([a-zA-Z]+)/g, '\\$1').trim();
     mathBlocks.push(expr);
     return `\n\n__MATH_BLOCK_${id}__\n\n`;
   });

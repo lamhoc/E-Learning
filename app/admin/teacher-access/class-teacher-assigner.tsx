@@ -6,6 +6,7 @@ import {
   AlertCircle,
   CheckCircle2,
   LoaderCircle,
+  Mail,
   UserCheck,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -66,15 +67,32 @@ export function ClassTeacherAssigner({ classItem }: ClassTeacherAssignerProps) {
 
   if (classItem.eligibleTeachers.length === 0) {
     return (
-      <span className="inline-flex items-center gap-1 rounded-md border border-amber-200 dark:border-amber-800/60 bg-amber-50 dark:bg-amber-950/40 px-2 py-1 text-[11px] font-medium text-amber-700 dark:text-amber-300">
-        <AlertCircle className="size-3" />
-        Chưa có giảng viên được gán môn này
-      </span>
+      <div className="space-y-1">
+        {classItem.teacherId && (
+          <div className="text-xs text-slate-700 dark:text-slate-200">
+            <span className="font-semibold">{classItem.teacherName}</span>
+            {classItem.teacherEmail && (
+              <p className="mt-0.5 inline-flex items-center gap-1 font-mono text-[11px] text-slate-600 dark:text-slate-300 break-all">
+                <Mail className="size-3 shrink-0 text-slate-400" />
+                <span>{classItem.teacherEmail}</span>
+              </p>
+            )}
+          </div>
+        )}
+        <span className="inline-flex items-center gap-1 rounded-md border border-amber-200 dark:border-amber-800/60 bg-amber-50 dark:bg-amber-950/40 px-2 py-1 text-[11px] font-medium text-amber-700 dark:text-amber-300">
+          <AlertCircle className="size-3 shrink-0" />
+          Chưa có giảng viên được gán môn này
+        </span>
+      </div>
     );
   }
 
+  const selectedTeacher =
+    classItem.eligibleTeachers.find((t) => t.id === selectedTeacherId) ?? null;
+  const displayEmail = selectedTeacher?.email || classItem.teacherEmail || '';
+
   return (
-    <div className="flex flex-col gap-1.5 min-w-[260px]">
+    <div className="flex flex-col gap-1.5 min-w-[280px]">
       <form onSubmit={handleAssign} className="flex items-center gap-1.5">
         <select
           value={selectedTeacherId}
@@ -97,6 +115,7 @@ export function ClassTeacherAssigner({ classItem }: ClassTeacherAssignerProps) {
           {classItem.eligibleTeachers.map((teacher) => (
             <option key={teacher.id} value={teacher.id}>
               {teacher.name}
+              {teacher.email ? ` (${teacher.email})` : ''}
             </option>
           ))}
         </select>
@@ -105,7 +124,7 @@ export function ClassTeacherAssigner({ classItem }: ClassTeacherAssignerProps) {
           type="submit"
           size="sm"
           disabled={!isChanged || isPending}
-          className={`h-8 gap-1.5 px-3 text-xs transition-all ${
+          className={`h-8 gap-1.5 px-3 text-xs transition-all shrink-0 ${
             isChanged && !isPending
               ? 'bg-[#154C99] hover:bg-[#103E7E] text-white dark:bg-[#1E5BBB] dark:hover:bg-[#154C99] shadow-xs font-semibold'
               : 'border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800/60 text-slate-400 dark:text-slate-500 opacity-60 cursor-not-allowed'
@@ -125,6 +144,13 @@ export function ClassTeacherAssigner({ classItem }: ClassTeacherAssignerProps) {
           )}
         </Button>
       </form>
+
+      {displayEmail && (
+        <p className="inline-flex items-center gap-1 font-mono text-[11px] text-slate-600 dark:text-slate-300 break-all">
+          <Mail className="size-3 shrink-0 text-slate-400" />
+          <span>{displayEmail}</span>
+        </p>
+      )}
 
       {/* Phản hồi trực quan sau khi lưu */}
       {feedback && (
