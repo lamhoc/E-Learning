@@ -955,7 +955,7 @@
   - [x] **Mục tiêu 3**: Quét `line-clamp-*` kết hợp `max-h`/`h-*` cứng toàn web (`/student`, `/teacher`, `/admin`); bổ sung `leading-relaxed` ở các thẻ clamp có line-height chặt.
   - [x] **Mục tiêu 4 (Nghiệm thu)**: `npx tsc --noEmit` + `npm run build` 0 lỗi; local commit, TUYỆT ĐỐI không `git push`; cập nhật commit hash cạnh Phase 84.
 
-- [x] **Phase 85**: Tạo bộ script cập nhật & redeploy 1-click an toàn (`scripts/update-deploy.ps1`, `update-deploy.bat`, `npm run deploy:update`, `DEPLOY.md`):
+- [x] **Phase 85 (Commit `6c1cb48`)**: Tạo bộ script cập nhật & redeploy 1-click an toàn (`scripts/update-deploy.ps1`, `update-deploy.bat`, `npm run deploy:update`, `DEPLOY.md`):
   - [x] Tự động kiểm tra quyền Administrator (UAC elevation), chặn kéo code nếu working tree có thay đổi chưa commit (`git status --porcelain`).
   - [x] Kéo code mới nhất bằng `git fetch origin main` + `git pull --ff-only origin main`.
   - [x] Tự động chạy `npm install` chỉ khi `package.json`/`package-lock.json` thay đổi và chạy `npm run db:init` chỉ khi có thay đổi trong `sql/`.
