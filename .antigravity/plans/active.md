@@ -1028,7 +1028,7 @@
     + Chạy `npx tsc --noEmit` và `npm run build` đạt **0 lỗi** (34/34 routes).
     + Tạo Local Commit an toàn (TUYỆT ĐỐI không `git push`) và ghi nhận commit hash rút gọn cạnh tiêu đề Phase 88.
 
-- [x] **Phase 89**: Hoàn thiện hiển thị Gmail & tìm kiếm theo Gmail của Giảng viên toàn diện (`/admin/teacher-access`, `/admin/subjects`) + kiểm toán & gia cố luồng bóc tách DOCX/PDF không gọi `normalizeMathInput()` từ `'use client'` (`/teacher/questions`):
+- [x] **Phase 89 (Commit eedcb93)**: Hoàn thiện hiển thị Gmail & tìm kiếm theo Gmail của Giảng viên toàn diện (`/admin/teacher-access`, `/admin/subjects`) + kiểm toán & gia cố luồng bóc tách DOCX/PDF không gọi `normalizeMathInput()` từ `'use client'` (`/teacher/questions`):
   - [x] **Mục tiêu 1 (Hoàn thiện Gmail & Tìm kiếm theo Gmail trên toàn bộ `/admin/teacher-access` & `/admin/subjects`)**:
     + `lib/admin-teachers.ts`: chuẩn hóa lowercase UUID khi đối chiếu `user_roles` + `users` + `profiles` + `teacher_applications` để 100% giảng viên đều có địa chỉ Gmail/Email chính xác.
     + `app/admin/teacher-access/teacher-subject-manager.tsx`: hiển thị rõ `✉️ <email> · <N> môn đang phụ trách` (có `break-all`, Light/Dark sắc nét), đổi placeholder ô tìm kiếm sang **`"Tìm theo Gmail hoặc tên giảng viên..."`**, chuẩn hóa khoảng trắng & lọc tức thì theo Gmail, tên giảng viên, mã/tên môn học; hiển thị kèm Gmail trong banner `focusedTeacher`.
