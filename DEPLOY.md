@@ -22,7 +22,9 @@ Hệ thống đã được đăng ký **Windows Scheduled Task (`AutoBankELearni
   ```powershell
   npm run autostart:uninstall
   ```
-- **Sau khi sửa code muốn build lại và áp dụng**:
+- **Sau khi đồng đội push code mới lên GitHub (cập nhật 1-click)**:
+  Nhấp đúp file **`update-deploy.bat`** ở thư mục gốc (hoặc chạy `npm run deploy:update`). Script tự chạy `git pull --ff-only`, tự `npm install` nếu đổi thư viện, tự `npm run db:init` nếu có SQL mới, chạy `npm run build` (lỗi build sẽ không tắt server đang chạy), rồi restart dịch vụ nền và xác minh HTTPS `200 OK`.
+- **Sau khi tự sửa code local muốn build lại và áp dụng**:
   ```powershell
   npm run build
   npm run autostart:install

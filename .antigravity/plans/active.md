@@ -954,3 +954,10 @@
   - [x] **Mục tiêu 2 (`/student/dashboard`)**: Gỡ nguyên nhân cắt nửa dòng ở 5 thẻ KHU VỰC HỌC TẬP: mô tả rút gọn ≤ 2 dòng, `text-sm leading-relaxed line-clamp-2` (không có max-h); tiêu đề 1 dòng cùng chiều cao; chân thẻ `mt-auto` thẳng hàng; lưới `items-stretch`, `p-4 xl:p-5`.
   - [x] **Mục tiêu 3**: Quét `line-clamp-*` kết hợp `max-h`/`h-*` cứng toàn web (`/student`, `/teacher`, `/admin`); bổ sung `leading-relaxed` ở các thẻ clamp có line-height chặt.
   - [x] **Mục tiêu 4 (Nghiệm thu)**: `npx tsc --noEmit` + `npm run build` 0 lỗi; local commit, TUYỆT ĐỐI không `git push`; cập nhật commit hash cạnh Phase 84.
+
+- [x] **Phase 85**: Tạo bộ script cập nhật & redeploy 1-click an toàn (`scripts/update-deploy.ps1`, `update-deploy.bat`, `npm run deploy:update`, `DEPLOY.md`):
+  - [x] Tự động kiểm tra quyền Administrator (UAC elevation), chặn kéo code nếu working tree có thay đổi chưa commit (`git status --porcelain`).
+  - [x] Kéo code mới nhất bằng `git fetch origin main` + `git pull --ff-only origin main`.
+  - [x] Tự động chạy `npm install` chỉ khi `package.json`/`package-lock.json` thay đổi và chạy `npm run db:init` chỉ khi có thay đổi trong `sql/`.
+  - [x] Chạy `npm run build` kiểm tra biên dịch thành công trước khi gọi `scripts/restart-public.ps1` khởi động lại `AutoBankELearningServer` và kiểm tra `https://desktop-bbe9lgh.tail3de3b4.ts.net/login` trả HTTP 200 (tránh downtime nếu build lỗi).
+  - [x] Kiểm tra cú pháp PowerShell (`PS_SYNTAX_OK`), tạo Local Commit an toàn (không `git push`) và ghi nhận mã commit hash.
