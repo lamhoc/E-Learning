@@ -1007,7 +1007,7 @@
     + Live test trực tiếp 4 lượt hội thoại liên tiếp (Kịch bản biến đổi khí hậu -> Kịch bản game Pet Simulator 99 -> Giải phương trình $2x^2 - 5x + 2 = 0$ -> Tóm tắt ý chính kịch bản lượt 2 thành 5 gạch đầu dòng): 4/4 thành công ngay lượt đầu, nhớ ngữ cảnh, `isTruncated === false`.
     + Chạy `npx tsc --noEmit` và `npm run build` đạt **0 lỗi**; tạo local commit an toàn (TUYỆT ĐỐI không `git push`) và ghi nhận commit hash cạnh Phase 87.
 
-- [x] **Phase 88**: Sửa triệt để lỗi `/student/results` không cập nhật sau khi hoàn thành lượt thi & đồng bộ Single Source of Truth (`lib/student-results.ts`) cho `/student/results`, `/student/dashboard`, `/student/exams`:
+- [x] **Phase 88 (Commit c7d3161)**: Sửa triệt để lỗi `/student/results` không cập nhật sau khi hoàn thành lượt thi & đồng bộ Single Source of Truth (`lib/student-results.ts`) cho `/student/results`, `/student/dashboard`, `/student/exams`:
   - **Nguyên nhân gốc đã xác định**:
     1. Lỗi SQL Server FK `FK_sag_answer` trong `submitExamAttemptAction` (`app/student/exams/[examId]/actions.ts`): lưu `student_answer_grades` cho câu hỏi bỏ trống mà chưa tạo dòng `student_answers` rỗng trước -> rollback toàn bộ giao dịch nộp bài -> lượt thi kẹt mãi ở `in_progress`, bị `/student/results` lọc bỏ sạch thành `0`.
     2. Thiếu cơ chế tự chốt (auto-finalize) lượt `in_progress` quá hạn `ends_at <= now`, vừa gây kẹt dữ liệu khỏi `/student/results` vừa vướng unique index `exam_attempts_one_active_uidx` khi mở lượt tiếp theo.
