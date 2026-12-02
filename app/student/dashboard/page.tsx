@@ -3,6 +3,7 @@ import { Suspense } from 'react';
 import Link from 'next/link';
 import {
   ArrowRight,
+  Award,
   BookOpen,
   CalendarClock,
   Camera,
@@ -12,7 +13,6 @@ import {
   Eye,
   FileCheck2,
   FileText,
-  GraduationCap,
   Lock,
   Sparkles,
   Trophy,
@@ -37,13 +37,8 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import {
-  getStudentDashboardData,
-  type StudentAttempt,
-  type StudentClass,
-  type StudentExam,
-  type StudentNotification,
-} from '@/lib/student-dashboard';
+import { getStudentDashboardData } from '@/lib/student-dashboard';
+import type { ExamResultRecord } from '@/lib/student-results-types';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -59,19 +54,8 @@ function getRelatedName(value: { name: string } | { name: string }[] | null) {
   return value.name;
 }
 
-function getRelatedExam(value: { title: string; subject: { name: string } | { name: string }[] | null } | { title: string; subject: { name: string } | { name: string }[] | null }[] | null) {
-  if (!value) return null;
-  if (Array.isArray(value)) return value[0] ?? null;
-  return value;
-}
-
-function getRelatedResult(value: { total_score: number | string; released_at: string | null } | { total_score: number | string; released_at: string | null }[] | null) {
-  if (!value) return null;
-  if (Array.isArray(value)) return value[0] ?? null;
-  return value;
-}
-
-function formatDate(dateString: string, options?: Intl.DateTimeFormatOptions) {
+function formatDate(dateString: string | null, options?: Intl.DateTimeFormatOptions) {
+  if (!dateString) return '—';
   const date = new Date(dateString);
   if (Number.isNaN(date.getTime())) return '—';
   return new Intl.DateTimeFormat('vi-VN', {
@@ -82,18 +66,33 @@ function formatDate(dateString: string, options?: Intl.DateTimeFormatOptions) {
   }).format(date);
 }
 
-function getAttemptStatus(attempt: StudentAttempt): { label: string; className: string } {
-  switch (attempt.status) {
+function getResultStatus(item: ExamResultRecord): { label: string; className: string } {
+  switch (item.status) {
     case 'in_progress':
-      return { label: 'Đang làm', className: 'border-amber-200 bg-amber-50 text-amber-800' };
+      return {
+        label: 'Đang làm',
+        className: 'border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300',
+      };
     case 'pending_grading':
-      return { label: 'Chờ chấm', className: 'border-sky-200 bg-sky-50 text-sky-800' };
+      return {
+        label: 'Chờ chấm',
+        className: 'border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300',
+      };
     case 'completed':
-      return { label: 'Hoàn thành', className: 'border-primary/20 bg-primary/10 text-primary' };
+      return {
+        label: 'Đã chấm điểm',
+        className: 'border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300',
+      };
     case 'voided':
-      return { label: 'Đã hủy', className: 'border-rose-200 bg-rose-50 text-rose-800' };
+      return {
+        label: 'Đã hủy',
+        className: 'border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/50 text-rose-800 dark:text-rose-300',
+      };
     default:
-      return { label: 'Không rõ', className: 'border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111C2D] bg-slate-50 text-slate-700' };
+      return {
+        label: 'Không rõ',
+        className: 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-300',
+      };
   }
 }
 
@@ -118,7 +117,7 @@ function SectionHeading({
       {action && (
         <Link
           href={action.href}
-          className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-800 transition hover:text-emerald-950 hover:underline"
+          className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-800 dark:text-emerald-400 transition hover:text-emerald-950 dark:hover:text-emerald-300 hover:underline"
         >
           <span>{action.label}</span>
           <ArrowRight className="size-3.5" />
@@ -307,7 +306,10 @@ async function StudentDashboardDataContent() {
               href: '/student/results',
               title: 'Kết quả học tập',
               description: 'Xem bảng điểm tổng hợp, lịch sử làm bài thi và điểm trung bình.',
-              footer: `${data.attempts.length} bài đã nộp`,
+              footer:
+                data.resultsStats.gradedExamCount > 0
+                  ? `${data.submittedAttemptCount} lượt · TB ${data.resultsStats.averageExamScoreDisplay}`
+                  : `${data.submittedAttemptCount} bài đã nộp`,
               Icon: Trophy,
               iconClass:
                 'bg-purple-500/15 text-purple-600 dark:text-purple-400 group-hover:bg-purple-600 group-hover:text-white',
@@ -351,112 +353,151 @@ async function StudentDashboardDataContent() {
             action={{ label: 'Vào trang đề thi', href: '/student/exams' }}
           />
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 items-stretch">
-            {data.openExams.slice(0, 3).map((exam) => (
-              <Card key={exam.id} className="h-full flex flex-col justify-between rounded-2xl border-emerald-200 dark:border-emerald-800/60 bg-emerald-50/20 dark:bg-emerald-950/20">
-                <CardHeader className="p-4 pb-2 flex-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <Badge className="border-primary/20 bg-primary/10 text-primary text-[10px]">
-                        Đang mở
-                      </Badge>
-                      {exam.require_camera ? (
-                        <Badge className="bg-blue-500/15 text-blue-700 dark:text-blue-300 border-blue-500/30 text-[9px] font-semibold gap-1 px-1.5 py-0.5">
-                          <Camera className="size-2.5" />
-                          <span>Camera</span>
-                        </Badge>
-                      ) : (
-                        <Badge variant="outline" className="border-slate-300 dark:border-slate-700 text-slate-500 dark:text-slate-400 text-[9px] px-1.5 py-0.5">
-                          Không Camera
-                        </Badge>
-                      )}
-                      {exam.show_answers_after_submit !== false ? (
-                        <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30 text-[9px] font-semibold gap-1 px-1.5 py-0.5">
-                          <Eye className="size-2.5" />
-                          <span>Xem đáp án</span>
-                        </Badge>
-                      ) : (
-                        <Badge variant="outline" className="border-slate-300 dark:border-slate-700 text-slate-500 dark:text-slate-400 text-[9px] px-1.5 py-0.5">
-                          <Lock className="size-2.5 text-slate-400" />
-                          <span>Ẩn đáp án</span>
-                        </Badge>
+            {data.openExams.slice(0, 3).map((exam) => {
+              const progress = data.examProgressByExamId[exam.id];
+              const isCompletedAll = Boolean(progress?.isCompletedAllAttempts);
+              const hasActive = Boolean(progress?.hasActiveAttempt);
+              const usedAttempts = progress?.usedAttempts ?? 0;
+              const maxAttempts = progress?.maxAttempts ?? exam.max_attempts;
+
+              return (
+                <Card key={exam.id} className="h-full flex flex-col justify-between rounded-2xl border-emerald-200 dark:border-emerald-800/60 bg-emerald-50/20 dark:bg-emerald-950/20">
+                  <CardHeader className="p-4 pb-2 flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {isCompletedAll ? (
+                          <Badge className="border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300 text-[10px] font-semibold">
+                            Đã hoàn thành ({usedAttempts}/{maxAttempts})
+                          </Badge>
+                        ) : hasActive ? (
+                          <Badge className="border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 text-[10px] font-semibold">
+                            Đang làm dở
+                          </Badge>
+                        ) : (
+                          <Badge className="border-primary/20 bg-primary/10 text-primary text-[10px]">
+                            Đang mở
+                          </Badge>
+                        )}
+                        {!isCompletedAll && usedAttempts > 0 && (
+                          <Badge variant="outline" className="border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300 text-[9px] px-1.5 py-0.5">
+                            Đã làm {usedAttempts}/{maxAttempts}
+                          </Badge>
+                        )}
+                        {exam.require_camera ? (
+                          <Badge className="bg-blue-500/15 text-blue-700 dark:text-blue-300 border-blue-500/30 text-[9px] font-semibold gap-1 px-1.5 py-0.5">
+                            <Camera className="size-2.5" />
+                            <span>Camera</span>
+                          </Badge>
+                        ) : (
+                          <Badge variant="outline" className="border-slate-300 dark:border-slate-700 text-slate-500 dark:text-slate-400 text-[9px] px-1.5 py-0.5">
+                            Không Camera
+                          </Badge>
+                        )}
+                        {exam.show_answers_after_submit !== false ? (
+                          <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30 text-[9px] font-semibold gap-1 px-1.5 py-0.5">
+                            <Eye className="size-2.5" />
+                            <span>Xem đáp án</span>
+                          </Badge>
+                        ) : (
+                          <Badge variant="outline" className="border-slate-300 dark:border-slate-700 text-slate-500 dark:text-slate-400 text-[9px] px-1.5 py-0.5">
+                            <Lock className="size-2.5 text-slate-400" />
+                            <span>Ẩn đáp án</span>
+                          </Badge>
+                        )}
+                      </div>
+                      {exam.available_until && (
+                        <span className="inline-flex items-center gap-1 text-[11px] text-slate-500">
+                          <Clock3 className="size-3" />
+                          Đóng {formatDate(exam.available_until, { hour: '2-digit', minute: '2-digit' })}
+                        </span>
                       )}
                     </div>
-                    {exam.available_until && (
-                      <span className="inline-flex items-center gap-1 text-[11px] text-slate-500">
-                        <Clock3 className="size-3" />
-                        Đóng {formatDate(exam.available_until, { hour: '2-digit', minute: '2-digit' })}
+                    <div className="mt-2 min-h-[2.5rem]">
+                      <CardTitle className="text-sm font-bold text-slate-900 dark:text-white line-clamp-2">
+                        {exam.title}
+                      </CardTitle>
+                    </div>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      {getRelatedName(exam.subject) || 'Môn học'} · {exam.duration_minutes} phút
+                      {progress?.finalScore !== null && progress?.finalScore !== undefined
+                        ? ` · Điểm: ${progress.finalScore.toLocaleString('vi-VN')}/10`
+                        : ''}
+                    </p>
+                  </CardHeader>
+                  <CardContent className="p-4 pt-2 mt-auto">
+                    <Link
+                      href={`/student/exams/${exam.id}`}
+                      className={buttonVariants({
+                        size: 'sm',
+                        className: isCompletedAll
+                          ? 'w-full gap-1.5 bg-slate-700 hover:bg-slate-800 dark:bg-slate-800 dark:hover:bg-slate-700 text-white text-xs h-8 shadow-xs'
+                          : 'w-full gap-1.5 bg-[#154C99] hover:bg-[#0F3D8A] text-white text-xs h-8 shadow-xs',
+                      })}
+                    >
+                      <span>
+                        {isCompletedAll
+                          ? 'Xem kết quả'
+                          : hasActive
+                            ? 'Tiếp tục làm bài'
+                            : 'Bắt đầu làm bài'}
                       </span>
-                    )}
-                  </div>
-                  <div className="mt-2 min-h-[2.5rem]">
-                    <CardTitle className="text-sm font-bold text-slate-900 dark:text-white line-clamp-2">
-                      {exam.title}
-                    </CardTitle>
-                  </div>
-                  <p className="text-xs text-slate-500">
-                    {getRelatedName(exam.subject) || 'Môn học'} · {exam.duration_minutes} phút
-                  </p>
-                </CardHeader>
-                <CardContent className="p-4 pt-2 mt-auto">
-                  <Link
-                    href={`/student/exams/${exam.id}`}
-                    className={buttonVariants({
-                      size: 'sm',
-                      className: 'w-full gap-1.5 bg-[#154C99] hover:bg-[#0F3D8A] text-white text-xs h-8 shadow-xs',
-                    })}
-                  >
-                    <span>Bắt đầu làm bài</span>
-                    <ArrowRight className="size-3" />
-                  </Link>
-                </CardContent>
-              </Card>
-            ))}
+                      <ArrowRight className="size-3" />
+                    </Link>
+                  </CardContent>
+                </Card>
+              );
+            })}
           </div>
         </section>
       )}
 
-      {/* Recent Exam History */}
+      {/* Recent Exam History — đồng bộ 100% từ getStudentResultsSummary */}
       <section className="space-y-3">
         <SectionHeading
           eyebrow="Kết quả"
           title="Lượt thi gần nhất"
-          detail="Điểm số chỉ xuất hiện sau khi giảng viên công bố kết quả"
-          action={{ label: 'Xem toàn bộ hồ sơ thi', href: '/student/exams' }}
+          detail="Đồng bộ trực tiếp với Bảng điểm & Kết quả học tập"
+          action={{ label: 'Xem toàn bộ kết quả', href: '/student/results' }}
         />
         <Card className="border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111C2D]">
           <CardContent className="p-0">
-            {data.attempts.length ? (
+            {data.examResults.length ? (
               <div className="overflow-x-auto">
                 <Table>
                   <TableHeader>
                     <TableRow>
                       <TableHead>Đề thi</TableHead>
-                      <TableHead className="hidden sm:table-cell">Ngày làm</TableHead>
+                      <TableHead className="hidden sm:table-cell">Ngày nộp</TableHead>
                       <TableHead>Trạng thái</TableHead>
                       <TableHead className="text-right">Điểm</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {data.attempts.slice(0, 5).map((attempt) => {
-                      const exam = getRelatedExam(attempt.exam);
-                      const result = getRelatedResult(attempt.result);
-                      const status = getAttemptStatus(attempt);
-                      const score = result?.released_at ? Number(result.total_score) : null;
+                    {data.examResults.slice(0, 5).map((item) => {
+                      const status = getResultStatus(item);
                       return (
-                        <TableRow key={attempt.id}>
+                        <TableRow key={item.id}>
                           <TableCell className="min-w-48">
-                            <Link
-                              href={`/student/exams/${attempt.exam_id}`}
-                              className="block font-medium text-slate-800 dark:text-slate-200 transition hover:text-[#154C99] dark:hover:text-[#60A5FA] hover:underline"
-                            >
-                              {exam?.title || 'Đề thi'}
-                            </Link>
-                            <span className="mt-0.5 block text-xs text-slate-400">
-                              Lượt {attempt.attempt_no}
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <Link
+                                href={`/student/exams/${item.examId}`}
+                                className="font-medium text-slate-800 dark:text-slate-200 transition hover:text-[#154C99] dark:hover:text-[#60A5FA] hover:underline"
+                              >
+                                {item.examTitle}
+                              </Link>
+                              {item.isFinalResult && item.totalScore !== null && (
+                                <Badge className="gap-1 bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-500/35 text-[10px] font-semibold">
+                                  <Award className="size-2.5" />
+                                  <span>Chính thức</span>
+                                </Badge>
+                              )}
+                            </div>
+                            <span className="mt-0.5 block text-xs text-slate-500 dark:text-slate-400">
+                              {item.subjectName} · Lượt #{item.attemptNo} / {item.maxAttempts}
                             </span>
                           </TableCell>
-                          <TableCell className="hidden text-slate-500 sm:table-cell">
-                            {formatDate(attempt.started_at)}
+                          <TableCell className="hidden text-slate-500 dark:text-slate-400 sm:table-cell">
+                            {formatDate(item.submittedAt || item.startedAt)}
                           </TableCell>
                           <TableCell>
                             <Badge variant="outline" className={status.className}>
@@ -464,9 +505,19 @@ async function StudentDashboardDataContent() {
                             </Badge>
                           </TableCell>
                           <TableCell className="text-right font-semibold tabular-nums">
-                            {score !== null && Number.isFinite(score)
-                              ? `${score.toLocaleString('vi-VN')} / 10`
-                              : '—'}
+                            {item.totalScore !== null && Number.isFinite(item.totalScore) ? (
+                              <span
+                                className={
+                                  item.isPassed
+                                    ? 'text-emerald-600 dark:text-emerald-400'
+                                    : 'text-rose-600 dark:text-rose-400'
+                                }
+                              >
+                                {item.totalScore.toLocaleString('vi-VN')} / 10
+                              </span>
+                            ) : (
+                              '—'
+                            )}
                           </TableCell>
                         </TableRow>
                       );

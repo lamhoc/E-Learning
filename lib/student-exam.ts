@@ -23,6 +23,7 @@ import {
   SubjectSchema,
   UserRoleSchema,
 } from '@/lib/db/entities';
+import { finalizeExpiredAttemptsForStudent } from '@/lib/exam-finalize';
 
 export type ExamQuestionOption = {
   key: 'A' | 'B' | 'C' | 'D';
@@ -129,6 +130,9 @@ export async function getStudentExamPageData(examId: string): Promise<StudentExa
     getRepo(UserRoleSchema),
   ]);
 
+  // Tự động chốt các lượt thi quá hạn của đề này để đồng bộ 100% giữa phòng thi và /student/results
+  await finalizeExpiredAttemptsForStudent(user.id, examId);
+
   const [rawExam, profile, rawQuestions, rawAttempts, roleRecord, examClasses] = await Promise.all([
     examRepo.findOne({ where: { id: examId } }),
     profileRepo.findOne({ where: { id: user.id } }),
@@ -207,15 +211,19 @@ export async function getStudentExamPageData(examId: string): Promise<StudentExa
 
   const attempts: AttemptHistoryItem[] = rawAttempts.map((att) => {
     const resultObj = resultMap.get(att.id);
+    const isScoreReleased = Boolean(resultObj?.released_at || att.status === 'completed');
+    const scoreNum =
+      isScoreReleased && resultObj && resultObj.total_score !== null && Number.isFinite(Number(resultObj.total_score))
+        ? Math.round(Number(resultObj.total_score) * 100) / 100
+        : null;
     return {
       id: att.id,
       attempt_no: att.attempt_no,
       started_at: att.started_at,
       submitted_at: att.submitted_at,
       status: att.status,
-      total_score:
-        resultObj?.released_at && resultObj.total_score != null ? Number(resultObj.total_score) : null,
-      released_at: resultObj?.released_at ?? null,
+      total_score: scoreNum,
+      released_at: resultObj?.released_at ?? (att.status === 'completed' ? att.submitted_at : null),
     };
   });
 

@@ -1006,3 +1006,24 @@
   - [x] **Mục tiêu 4 (Kiểm thử thực tế & Nghiệm thu)**:
     + Live test trực tiếp 4 lượt hội thoại liên tiếp (Kịch bản biến đổi khí hậu -> Kịch bản game Pet Simulator 99 -> Giải phương trình $2x^2 - 5x + 2 = 0$ -> Tóm tắt ý chính kịch bản lượt 2 thành 5 gạch đầu dòng): 4/4 thành công ngay lượt đầu, nhớ ngữ cảnh, `isTruncated === false`.
     + Chạy `npx tsc --noEmit` và `npm run build` đạt **0 lỗi**; tạo local commit an toàn (TUYỆT ĐỐI không `git push`) và ghi nhận commit hash cạnh Phase 87.
+
+- [x] **Phase 88**: Sửa triệt để lỗi `/student/results` không cập nhật sau khi hoàn thành lượt thi & đồng bộ Single Source of Truth (`lib/student-results.ts`) cho `/student/results`, `/student/dashboard`, `/student/exams`:
+  - **Nguyên nhân gốc đã xác định**:
+    1. Lỗi SQL Server FK `FK_sag_answer` trong `submitExamAttemptAction` (`app/student/exams/[examId]/actions.ts`): lưu `student_answer_grades` cho câu hỏi bỏ trống mà chưa tạo dòng `student_answers` rỗng trước -> rollback toàn bộ giao dịch nộp bài -> lượt thi kẹt mãi ở `in_progress`, bị `/student/results` lọc bỏ sạch thành `0`.
+    2. Thiếu cơ chế tự chốt (auto-finalize) lượt `in_progress` quá hạn `ends_at <= now`, vừa gây kẹt dữ liệu khỏi `/student/results` vừa vướng unique index `exam_attempts_one_active_uidx` khi mở lượt tiếp theo.
+    3. Không có nguồn dữ liệu chung: `app/student/results/page.tsx` không bọc `try/catch`, hardcode `objectiveScore: null, subjectiveScore: null`, đọc nhầm điểm nháp chưa `released_at` và chưa tách **Kết quả cuối cùng (Điểm chính thức / Điểm cao nhất)** cho đề nhiều lượt; `lib/student-dashboard.ts` dùng `take: 10` trước khi lọc `in_progress` rồi cắt `.slice(0, 8)` làm lệch số lượng trên Dashboard và `/student/exams`; `ExamCard` chưa hiển thị trạng thái đã làm `X/Y lượt` & điểm chính thức.
+    4. `ExamTakingClient` dùng stale closure trong auto-submit và có thể nộp bài trước khi câu tự luận vừa gõ kịp lưu vào DB.
+  - [x] **Mục tiêu 1 (Sửa tận gốc luồng nộp bài & tự chốt lượt hết giờ)**:
+    + Tạo `lib/exam-finalize.ts`: hàm `finalizeExamAttempt` (idempotent, tự chèn `missingAnswers` vào `student_answers` trước khi lưu `student_answer_grades` để triệt tiêu 100% lỗi `FK_sag_answer`, lưu `attempt_results` chuẩn xác kể cả điểm `0`, chốt `submitted_at` & `status`) và `finalizeExpiredAttemptsForStudent`.
+    + Cập nhật `app/student/exams/[examId]/actions.ts` (`startOrResumeExamAttempt`, `submitExamAttemptAction`), `lib/student-exam.ts`, `lib/teacher-grading.ts`, và `components/student/exam-taking-client.tsx` (flush đáp án hiện tại qua ref khi nộp bài/hết giờ, giữ đủ `revalidatePath` + `router.refresh()`).
+  - [x] **Mục tiêu 2 (Xây dựng Single Source of Truth `lib/student-results.ts` + `lib/student-results-types.ts`)**:
+    + Tạo module thuần `lib/student-results-types.ts` và server module `lib/student-results.ts` (KHÔNG `'use client'`) export `getStudentResultsSummary(studentUserId: string)`.
+    + Tự chốt lượt quá hạn, truy vấn đủ toàn bộ `exam_attempts`, `attempt_results`, `student_answer_grades`, `exam_questions`, `exams` (không lọc `published`, chuẩn hóa UUID lowercase, không bỏ sót điểm `0`, bọc `try/catch` + log rõ lỗi), tính chính xác `objectiveScore`, `subjectiveScore`, `isFinalResult` (điểm cao nhất theo từng đề), `examProgressByExamId`, và `stats`.
+  - [x] **Mục tiêu 3 (Đồng bộ 100% 3 trang `/student/results`, `/student/dashboard`, `/student/exams`)**:
+    + `app/student/results/page.tsx` + `components/student/student-results-client.tsx`: dùng trực tiếp `getStudentResultsSummary(user.id)` (`dynamic = 'force-dynamic'`, `revalidate = 0`), 4 thẻ KPI theo kết quả chính thức & tổng lượt thi, hiển thị chi tiết từng lượt kèm badge `Kết quả cuối cùng / Điểm cao nhất`, điểm Trắc nghiệm & Tự luận thực tế, bộ lọc `Tất cả / Đạt / Chưa đạt / Chờ chấm`, giữ nguyên nút `Xem đáp án` và `Gia sư AI`.
+    + `lib/student-dashboard.ts` + `app/student/dashboard/page.tsx`: dùng chung `getStudentResultsSummary(user.id)` cho thẻ `Kết quả học tập` (số liệu thật, không cắt 8), mục `Lượt thi gần nhất` và trạng thái tiến độ trên thẻ đề thi đang mở.
+    + `app/student/exams/page.tsx`: dùng chung `getStudentResultsSummary(user.id)` để hiển thị badge `Đã hoàn thành · Đã làm X/Y lượt` + điểm chính thức trên `ExamCard` và bảng lịch sử đầy đủ không bị cắt 8.
+  - [x] **Mục tiêu 4 (Kiểm thử thực tế, Build & Local Commit)**:
+    + Chạy unit test xác minh logic `buildStudentResultsSummary` & luồng xử lý điểm `0`, nhiều lượt `max_attempts > 1`, hết lượt, đề đã `closed`, chờ chấm tự luận (không lộ điểm nháp), đồng bộ KPI và bộ lọc (`ALL_PHASE88_TESTS_PASSED`).
+    + Chạy `npx tsc --noEmit` và `npm run build` đạt **0 lỗi** (34/34 routes).
+    + Tạo Local Commit an toàn (TUYỆT ĐỐI không `git push`) và ghi nhận commit hash rút gọn cạnh tiêu đề Phase 88.

@@ -132,6 +132,10 @@ export function ExamTakingClient({
   const [answers, setAnswers] = useState<
     Record<string, { selected_option?: 'A' | 'B' | 'C' | 'D' | null; answer_text?: string | null }>
   >(activeAttempt.savedAnswers || {});
+  const answersRef = useRef(answers);
+  useEffect(() => {
+    answersRef.current = answers;
+  }, [answers]);
 
   // Save Status
   const [savingStatus, setSavingStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
@@ -146,6 +150,14 @@ export function ExamTakingClient({
     return Math.max(0, ends - Date.now());
   });
 
+  const submitAttemptWithRetry = async () => {
+    const firstRes = await submitExamAttemptAction(activeAttempt.id, exam.id, answersRef.current);
+    if (firstRes.status === 'success') return firstRes;
+    // Thử lại 1 lần nếu gặp lỗi kết nối tạm thời khi tự động nộp bài
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    return submitExamAttemptAction(activeAttempt.id, exam.id, answersRef.current);
+  };
+
   const handleForceSubmit = async () => {
     if (isSubmitting) return;
     setIsSubmitting(true);
@@ -153,7 +165,10 @@ export function ExamTakingClient({
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('exam-fullscreen-mode', { detail: { active: false } }));
     }
-    await submitExamAttemptAction(activeAttempt.id, exam.id);
+    const res = await submitAttemptWithRetry();
+    if (res.status === 'error') {
+      setSubmitError(res.message);
+    }
     startTransition(() => {
       router.refresh();
     });
@@ -168,7 +183,7 @@ export function ExamTakingClient({
 
       if (remaining <= 0) {
         clearInterval(interval);
-        handleForceSubmit();
+        void handleForceSubmit();
       }
     }, 1000);
 
@@ -183,7 +198,10 @@ export function ExamTakingClient({
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('exam-fullscreen-mode', { detail: { active: false } }));
     }
-    await submitExamAttemptAction(activeAttempt.id, exam.id);
+    const res = await submitAttemptWithRetry();
+    if (res.status === 'error') {
+      setSubmitError(res.message);
+    }
     startTransition(() => {
       router.refresh();
     });
@@ -330,7 +348,7 @@ export function ExamTakingClient({
       window.dispatchEvent(new CustomEvent('exam-fullscreen-mode', { detail: { active: false } }));
     }
 
-    const res = await submitExamAttemptAction(activeAttempt.id, exam.id);
+    const res = await submitExamAttemptAction(activeAttempt.id, exam.id, answersRef.current);
     if (res.status === 'error') {
       setSubmitError(res.message);
       setIsSubmitting(false);

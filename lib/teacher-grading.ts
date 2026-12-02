@@ -797,7 +797,13 @@ export async function saveEssayGrades(
       });
 
       if (releaseResult) {
-        await attemptRepo.update({ id: attemptId }, { status: 'completed' });
+        await attemptRepo.update(
+          { id: attemptId },
+          {
+            status: 'completed',
+            submitted_at: attemptCheck.submitted_at ?? nowIso,
+          },
+        );
 
         await manager.getRepository(NotificationSchema).insert({
           user_id: studentId,
