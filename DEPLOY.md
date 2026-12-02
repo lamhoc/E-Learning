@@ -6,7 +6,7 @@ Kiến trúc triển khai này tận dụng toàn bộ CPU/RAM của máy trạm
 
 ## Đường link cố định (Tailscale Funnel — Mặc định)
 
-- **Link HTTPS cố định**: `https://desktop-bbe9lgh.tail3de3b4.ts.net`
+- **Link HTTPS cố định**: `https://e-learning.tail3de3b4.ts.net`
 - Miễn phí 100%, không cần mua tên miền, không hiện trang cảnh báo, không bao giờ đổi link khi khởi động lại máy.
 - Tailscale chạy ngầm sẵn như Windows Service và tự giữ cấu hình `tailscale funnel --bg 3000`.
 
@@ -43,7 +43,7 @@ Hệ thống đã được đăng ký **Windows Scheduled Task (`AutoBankELearni
 2. Script sẽ tự động:
    - Kiểm tra dịch vụ `MSSQLSERVER` đang chạy.
    - Khởi động Next.js Production tại `http://127.0.0.1:3000`.
-   - Xác nhận Tailscale Funnel đang mở cổng `3000` và hiển thị link cố định `https://desktop-bbe9lgh.tail3de3b4.ts.net`.
+   - Xác nhận Tailscale Funnel đang mở cổng `3000` và hiển thị link cố định `https://e-learning.tail3de3b4.ts.net`.
 3. Dừng Next.js server: nhấn `Ctrl + C` hoặc chạy `npm run deploy:stop`.
 4. Nếu muốn tạm ngắt public ra Internet từ Tailscale Funnel:
    ```powershell
