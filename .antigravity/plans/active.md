@@ -1027,3 +1027,18 @@
     + Chạy unit test xác minh logic `buildStudentResultsSummary` & luồng xử lý điểm `0`, nhiều lượt `max_attempts > 1`, hết lượt, đề đã `closed`, chờ chấm tự luận (không lộ điểm nháp), đồng bộ KPI và bộ lọc (`ALL_PHASE88_TESTS_PASSED`).
     + Chạy `npx tsc --noEmit` và `npm run build` đạt **0 lỗi** (34/34 routes).
     + Tạo Local Commit an toàn (TUYỆT ĐỐI không `git push`) và ghi nhận commit hash rút gọn cạnh tiêu đề Phase 88.
+
+- [x] **Phase 89**: Hoàn thiện hiển thị Gmail & tìm kiếm theo Gmail của Giảng viên toàn diện (`/admin/teacher-access`, `/admin/subjects`) + kiểm toán & gia cố luồng bóc tách DOCX/PDF không gọi `normalizeMathInput()` từ `'use client'` (`/teacher/questions`):
+  - [x] **Mục tiêu 1 (Hoàn thiện Gmail & Tìm kiếm theo Gmail trên toàn bộ `/admin/teacher-access` & `/admin/subjects`)**:
+    + `lib/admin-teachers.ts`: chuẩn hóa lowercase UUID khi đối chiếu `user_roles` + `users` + `profiles` + `teacher_applications` để 100% giảng viên đều có địa chỉ Gmail/Email chính xác.
+    + `app/admin/teacher-access/teacher-subject-manager.tsx`: hiển thị rõ `✉️ <email> · <N> môn đang phụ trách` (có `break-all`, Light/Dark sắc nét), đổi placeholder ô tìm kiếm sang **`"Tìm theo Gmail hoặc tên giảng viên..."`**, chuẩn hóa khoảng trắng & lọc tức thì theo Gmail, tên giảng viên, mã/tên môn học; hiển thị kèm Gmail trong banner `focusedTeacher`.
+    + `app/admin/teacher-access/teacher-access-client.tsx`: đồng bộ placeholder **`"Tìm theo Gmail hoặc tên giảng viên..."`**, chuẩn hóa bộ lọc và thêm `break-all` cho địa chỉ email chống tràn mobile.
+    + `app/admin/teacher-access/academic-access.tsx`, `class-teacher-assigner.tsx` & `page.tsx`: thêm `dynamic = 'force-dynamic'`, `revalidate = 0`; truyền `teacherEmail` cho danh sách lớp; hiển thị `Tên GV (email)` trong dropdown chọn giảng viên phụ trách lớp + dòng Gmail `✉️ ...` ngay bên dưới; đồng bộ icon `Mail` + `break-all` & fallback email tại tab `Duyệt hồ sơ & Mã mời`.
+    + `app/admin/subjects/page.tsx` & `subjects-manager-client.tsx`: rà soát và đồng bộ hiển thị Gmail giáo viên trong danh sách phụ trách môn và dropdown gán giảng viên (`Tên GV (email)`).
+  - [x] **Mục tiêu 2 (Kiểm toán 100% ranh giới Server/Client cho `normalizeMathInput()` & gia cố Upload DOCX/PDF)**:
+    + Kiểm toán toàn bộ 220 file (`app/`, `lib/`, `components/`, `hooks/`): xác nhận **0** file Server/API/Action/lib import hàm tiện ích từ file `'use client'`; `lib/math-utils.ts` là module isomorphic thuần túy và `lib/document-parser.ts` import trực tiếp từ `@/lib/math-utils`.
+    + Gia cố `app/api/questions/upload/route.ts`: thêm `export const maxDuration = 60;` và validate UUID cho `subjectId` chống lỗi SQL Server 500.
+    + Chạy kiểm thử Node/Server trực tiếp trên file `.docx` mẫu (trắc nghiệm có đáp án màu đỏ + tự luận + công thức toán) qua `extractDocxTextWithRedColor` -> `parseQuestionsLocallyFromText` -> `cleanAndStandardizeQuestions` -> `normalizeMathInput` (`ALL_PHASE89_TESTS_PASSED`).
+  - [x] **Mục tiêu 3 (Kiểm thử, Build & Local Commit)**:
+    + Chạy `npx tsc --noEmit` và `npm run build` đạt **0 lỗi** (32/32 static + toàn bộ dynamic routes).
+    + Tạo Local Commit an toàn (TUYỆT ĐỐI không `git push`) và ghi nhận commit hash rút gọn cạnh tiêu đề Phase 89.

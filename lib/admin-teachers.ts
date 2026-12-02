@@ -50,16 +50,18 @@ export async function getAdminTeachersList(): Promise<TeacherAccount[]> {
       }),
     ]);
 
-    const roleMap = new Map(teacherRoles.map((r) => [r.user_id, r]));
-    const profileMap = new Map(profiles.map((p) => [p.id, p]));
-    const userMap = new Map(users.map((u) => [u.id, u]));
-    const appMap = new Map(applications.map((a) => [a.user_id, a]));
+    const normId = (val: string) => String(val ?? '').trim().toLowerCase();
+    const roleMap = new Map(teacherRoles.map((r) => [normId(r.user_id), r]));
+    const profileMap = new Map(profiles.map((p) => [normId(p.id), p]));
+    const userMap = new Map(users.map((u) => [normId(u.id), u]));
+    const appMap = new Map(applications.map((a) => [normId(a.user_id), a]));
 
     const accounts: TeacherAccount[] = teacherIds.map((id) => {
-      const profile = profileMap.get(id);
-      const authUser = userMap.get(id);
-      const appRecord = appMap.get(id);
-      const roleRecord = roleMap.get(id);
+      const key = normId(id);
+      const profile = profileMap.get(key);
+      const authUser = userMap.get(key);
+      const appRecord = appMap.get(key);
+      const roleRecord = roleMap.get(key);
 
       const isBannedByDuration = Boolean(
         authUser?.banned_until && new Date(authUser.banned_until) > new Date(),

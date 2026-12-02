@@ -2,22 +2,23 @@ import { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { BookOpen } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
-import { In, IsNull } from 'typeorm';
+import { IsNull } from 'typeorm';
 import { getCurrentUserWithRole } from '@/lib/auth-cache';
+import { getAdminTeachersList } from '@/lib/admin-teachers';
 import { getDataSource } from '@/lib/db/data-source';
 import {
   ClassSchema,
-  ProfileSchema,
   SubjectSchema,
   TeacherSubjectAssignmentSchema,
-  UserRoleSchema,
 } from '@/lib/db/entities';
-import { sanitizeVietnameseText } from '@/lib/utils';
 import {
   SubjectsManagerClient,
   type SubjectWithRelations,
   type AvailableTeacher,
 } from './subjects-manager-client';
+
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
 
 export const metadata: Metadata = {
   title: 'Quản lý Môn học | Quản trị LHU',
@@ -41,8 +42,8 @@ export default async function AdminSubjectsPage() {
 
   const ds = await getDataSource();
 
-  // Truy vấn dữ liệu song song tối ưu hiệu năng
-  const [subjectsData, assignmentsData, classesData, teachersData] = await Promise.all([
+  // Truy vấn dữ liệu song song tối ưu hiệu năng (lấy đủ Gmail giáo viên qua getAdminTeachersList)
+  const [subjectsData, assignmentsData, classesData, teacherAccounts] = await Promise.all([
     ds.getRepository(SubjectSchema).find({
       select: { id: true, code: true, name: true, description: true, created_at: true, archived_at: true },
       order: { created_at: 'DESC' },
@@ -55,40 +56,31 @@ export default async function AdminSubjectsPage() {
       select: { id: true, subject_id: true, archived_at: true },
       where: { archived_at: IsNull() },
     }),
-    ds.getRepository(UserRoleSchema).find({
-      select: { user_id: true },
-      where: { role: 'teacher' },
-    }),
+    getAdminTeachersList(),
   ]);
 
-  const teacherIds = teachersData.map((row) => row.user_id);
-
-  // Lấy thông tin họ tên giảng viên từ bảng profiles
-  const profilesData = teacherIds.length > 0
-    ? await ds.getRepository(ProfileSchema).find({
-        select: { id: true, full_name: true },
-        where: { id: In(teacherIds) },
-      })
-    : [];
-
-  const teacherNameMap = new Map(
-    profilesData.map((p) => [
-      p.id,
-      sanitizeVietnameseText(p.full_name) || 'Giảng viên',
-    ]),
+  const teacherInfoMap = new Map(
+    teacherAccounts.map((t) => [t.id, { name: t.fullName || 'Giảng viên', email: t.email }]),
   );
 
-  const availableTeachers: AvailableTeacher[] = teacherIds.map((id) => ({
-    id,
-    name: teacherNameMap.get(id) || 'Giảng viên',
-  })).sort((a, b) => a.name.localeCompare(b.name, 'vi'));
+  const availableTeachers: AvailableTeacher[] = teacherAccounts
+    .map((t) => ({
+      id: t.id,
+      name: t.fullName || 'Giảng viên',
+      email: t.email,
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name, 'vi'));
 
   // Gom nhóm phân công theo subject_id
-  const assignmentsBySubject = new Map<string, { id: string; name: string }[]>();
+  const assignmentsBySubject = new Map<string, { id: string; name: string; email?: string }[]>();
   for (const item of assignmentsData) {
-    const teacherName = teacherNameMap.get(item.teacher_id) || 'Giảng viên';
+    const info = teacherInfoMap.get(item.teacher_id);
     const list = assignmentsBySubject.get(item.subject_id) ?? [];
-    list.push({ id: item.teacher_id, name: teacherName });
+    list.push({
+      id: item.teacher_id,
+      name: info?.name || 'Giảng viên',
+      email: info?.email,
+    });
     assignmentsBySubject.set(item.subject_id, list);
   }
 

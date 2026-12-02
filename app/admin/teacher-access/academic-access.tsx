@@ -28,6 +28,7 @@ export type AcademicClass = {
   subjectCode: string;
   teacherId: string;
   teacherName: string;
+  teacherEmail?: string;
   eligibleTeachers: AcademicTeacher[];
 };
 

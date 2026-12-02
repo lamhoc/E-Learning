@@ -36,17 +36,21 @@ export function TeacherSubjectManager({
   const [actionMessage, setActionMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const focusedTeacher = focusTeacherId ? teachers.find((t) => t.id === focusTeacherId) : null;
-  const term = searchTerm.toLowerCase().trim();
+  const term = searchTerm.toLowerCase().trim().replace(/\s+/g, ' ');
 
   const filteredTeachers = teachers.filter((teacher) => {
     if (focusTeacherId && teacher.id !== focusTeacherId) return false;
     if (!term) return true;
     const teacherSubjects = assignments.filter((a) => a.teacherId === teacher.id);
+    const normalizedName = teacher.name.toLowerCase().replace(/\s+/g, ' ');
+    const normalizedEmail = (teacher.email ?? '').toLowerCase().trim();
     return (
-      teacher.name.toLowerCase().includes(term) ||
-      (teacher.email ?? '').toLowerCase().includes(term) ||
+      normalizedEmail.includes(term) ||
+      normalizedName.includes(term) ||
       teacherSubjects.some(
-        (a) => a.subjectName.toLowerCase().includes(term) || a.subjectCode.toLowerCase().includes(term),
+        (a) =>
+          a.subjectName.toLowerCase().replace(/\s+/g, ' ').includes(term) ||
+          a.subjectCode.toLowerCase().includes(term),
       )
     );
   });
@@ -102,11 +106,11 @@ export function TeacherSubjectManager({
               Giảng viên chỉ được tạo đề thi và mở lớp trong các môn được phân công. Gán môn mới hoặc bấm × để gỡ.
             </CardDescription>
           </div>
-          <div className="relative w-full lg:w-64">
+          <div className="relative w-full lg:w-72">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-slate-400 dark:text-slate-500 pointer-events-none" />
             <Input
               type="search"
-              placeholder="Tìm giảng viên, môn học..."
+              placeholder="Tìm theo Gmail hoặc tên giảng viên..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               className="pl-9 h-10 text-xs bg-white dark:bg-slate-800/80 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-muted-foreground"
@@ -116,13 +120,14 @@ export function TeacherSubjectManager({
 
         {focusedTeacher && (
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-blue-200 dark:border-blue-900/60 bg-blue-50 dark:bg-blue-950/30 px-3 py-2 text-xs text-blue-900 dark:text-blue-200">
-            <span>
+            <span className="break-all">
               Đang phân môn cho giảng viên <strong>{focusedTeacher.name}</strong>
+              {focusedTeacher.email ? ` (${focusedTeacher.email})` : ''}
             </span>
             <button
               type="button"
               onClick={onClearFocus}
-              className="font-semibold underline underline-offset-2 hover:text-blue-700 dark:hover:text-blue-100 cursor-pointer"
+              className="font-semibold underline underline-offset-2 hover:text-blue-700 dark:hover:text-blue-100 cursor-pointer shrink-0"
             >
               Xem tất cả giảng viên
             </button>
@@ -175,16 +180,22 @@ export function TeacherSubjectManager({
                           <span className="grid size-8 shrink-0 place-items-center rounded-full bg-primary/10 text-primary dark:bg-blue-900/40 dark:text-blue-300 font-bold text-xs uppercase">
                             {teacher.name.charAt(0) || <GraduationCap className="size-4" />}
                           </span>
-                          <div>
+                          <div className="min-w-0">
                             <p className="font-semibold text-slate-900 dark:text-slate-100 leading-tight">
                               {teacher.name}
                             </p>
-                            {teacher.email && (
-                              <p className="mt-0.5 inline-flex items-center gap-1 font-mono text-[11px] text-slate-500 dark:text-slate-400">
-                                <Mail className="size-3" />
-                                {teacher.email}
-                              </p>
-                            )}
+                            <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-slate-600 dark:text-slate-300">
+                              {teacher.email && (
+                                <span className="inline-flex items-center gap-1 font-mono break-all">
+                                  <Mail className="size-3 shrink-0 text-slate-400 dark:text-slate-400" />
+                                  <span>{teacher.email}</span>
+                                </span>
+                              )}
+                              {teacher.email && <span aria-hidden="true" className="text-slate-400">·</span>}
+                              <span className="text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                                {teacherAssignments.length} môn đang phụ trách
+                              </span>
+                            </div>
                           </div>
                         </div>
                       </TableCell>
