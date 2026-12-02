@@ -295,7 +295,7 @@ async function dispatchEmail({
           return {
             success: false,
             error:
-              'Resend đang ở chế độ Sandbox (chưa gắn domain riêng) nên chỉ gửi được tới email chủ tài khoản. Hãy bấm REDEPLOY trên Vercel để hệ thống nạp SMTP_USER & SMTP_PASS bạn vừa thêm!',
+              'Resend đang ở chế độ Sandbox nên chỉ gửi được tới email đã xác minh của chủ tài khoản Resend. Hãy xác minh domain gửi email trong Resend hoặc cấu hình SMTP_USER và SMTP_PASS (Gmail App Password) để gửi tới địa chỉ bất kỳ.',
           };
         }
         return { success: false, error: error.message };
@@ -312,9 +312,12 @@ async function dispatchEmail({
     }
   }
 
-  // 3. Fallback: Mô phỏng trong môi trường Dev (khi chưa cấu hình cả 2)
-  console.warn(`[DEV EMAIL SIMULATION] Chưa cấu hình Gmail SMTP hoặc Resend API Key. Giả lập gửi tới: ${to} - Tiêu đề: ${subject}`);
-  return { success: true };
+  // Never report a successful send when no email provider is configured.
+  console.error(`[EMAIL NOT SENT] Chưa cấu hình Gmail SMTP hoặc Resend API Key (to: ${to}, subject: ${subject})`);
+  return {
+    success: false,
+    error: 'Hệ thống chưa cấu hình dịch vụ gửi email. Hãy thiết lập RESEND_API_KEY hoặc SMTP_USER và SMTP_PASS.',
+  };
 }
 
 /**
