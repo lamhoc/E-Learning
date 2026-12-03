@@ -18,7 +18,8 @@ function resolveSafePath(bucket: string, relativePath: string): string {
   }
 
   const fullPath = path.resolve(STORAGE_ROOT, cleanBucket, normalizedRel);
-  if (!fullPath.startsWith(STORAGE_ROOT)) {
+  const rootPrefix = STORAGE_ROOT.endsWith(path.sep) ? STORAGE_ROOT : `${STORAGE_ROOT}${path.sep}`;
+  if (!fullPath.startsWith(rootPrefix)) {
     throw new Error('Đường dẫn lưu trữ vượt ra ngoài thư mục cho phép.');
   }
   return fullPath;

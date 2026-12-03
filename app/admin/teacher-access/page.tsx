@@ -47,11 +47,14 @@ export const revalidate = 0;
 
 type SearchParams = Promise<{ error?: string; success?: string }>;
 
-function formatDate(value: string) {
+function formatDate(value: string | null | undefined) {
+  if (!value) return '—';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '—';
   return new Intl.DateTimeFormat('vi-VN', {
     dateStyle: 'medium',
     timeStyle: 'short',
-  }).format(new Date(value));
+  }).format(date);
 }
 
 export default async function TeacherAccessAdminPage({

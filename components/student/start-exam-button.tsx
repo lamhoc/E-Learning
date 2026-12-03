@@ -23,17 +23,25 @@ export function StartExamButton({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const handleStart = async () => {
+    if (isLoading) return;
     setIsLoading(true);
     setErrorMsg(null);
 
-    const res = await startOrResumeExamAttempt(examId);
-    if (res.status === 'error') {
-      setErrorMsg(res.message);
+    try {
+      const res = await startOrResumeExamAttempt(examId);
+      if (res.status === 'error') {
+        setErrorMsg(res.message);
+        setIsLoading(false);
+      } else {
+        startTransition(() => {
+          router.refresh();
+        });
+      }
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Mất kết nối máy chủ. Vui lòng thử lại.',
+      );
       setIsLoading(false);
-    } else {
-      startTransition(() => {
-        router.refresh();
-      });
     }
   };
 

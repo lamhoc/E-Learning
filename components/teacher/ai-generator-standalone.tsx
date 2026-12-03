@@ -122,28 +122,36 @@ export function AIGeneratorStandalone({ subjects, teacherName }: Props) {
     setGenerateError(null);
     setSaveSuccessMsg(null);
 
-    const res = await generateAIQuestionsAction({
-      subjectId: selectedSubjectId,
-      topic,
-      questionType,
-      difficulty,
-      count,
-      additionalNote,
-    });
+    try {
+      const res = await generateAIQuestionsAction({
+        subjectId: selectedSubjectId,
+        topic,
+        questionType,
+        difficulty,
+        count,
+        additionalNote,
+      });
 
-    setIsGenerating(false);
-
-    if (res.status === 'success' && res.questions && res.questions.length > 0) {
-      setGeneratedDrafts(res.questions);
-      setSelectedIds(new Set(res.questions.map((q) => q.tempId)));
-      if (switchToReview) {
-        setStep('review');
+      if (res.status === 'success' && res.questions && res.questions.length > 0) {
+        setGeneratedDrafts(res.questions);
+        setSelectedIds(new Set(res.questions.map((q) => q.tempId)));
+        if (switchToReview) {
+          setStep('review');
+        }
+      } else {
+        const cleanMessage = (
+          res.message || 'Không thể sinh câu hỏi. Vui lòng thử lại với chủ đề khác.'
+        ).replace(/\.{2,}/g, '.');
+        setGenerateError(cleanMessage);
       }
-    } else {
-      const cleanMessage = (
-        res.message || 'Không thể sinh câu hỏi. Vui lòng thử lại với chủ đề khác.'
-      ).replace(/\.{2,}/g, '.');
-      setGenerateError(cleanMessage);
+    } catch (err) {
+      setGenerateError(
+        err instanceof Error
+          ? err.message
+          : 'Mất kết nối hoặc quá thời gian khi sinh câu hỏi AI. Vui lòng thử lại.',
+      );
+    } finally {
+      setIsGenerating(false);
     }
   };
 
@@ -187,7 +195,7 @@ export function AIGeneratorStandalone({ subjects, teacherName }: Props) {
 
   const handleStartEdit = (draft: GeneratedQuestionDraft) => {
     setEditingTempId(draft.tempId);
-    setEditForm(JSON.parse(JSON.stringify(draft)));
+    setEditForm({ ...draft });
   };
 
   const handleSaveInlineEdit = () => {
@@ -201,20 +209,27 @@ export function AIGeneratorStandalone({ subjects, teacherName }: Props) {
 
   const handleSaveSelectedQuestions = async () => {
     const toSave = generatedDrafts.filter((q) => selectedIds.has(q.tempId));
-    if (toSave.length === 0) return;
+    if (toSave.length === 0 || isSaving) return;
 
     setIsSaving(true);
     setGenerateError(null);
 
-    const res = await saveAIQuestionsBatchAction(selectedSubjectId, toSave);
-    setIsSaving(false);
+    try {
+      const res = await saveAIQuestionsBatchAction(selectedSubjectId, toSave);
 
-    if (res.status === 'success') {
-      setSaveSuccessMsg(res.message);
-      setGeneratedDrafts((prev) => prev.filter((q) => !selectedIds.has(q.tempId)));
-      setSelectedIds(new Set());
-    } else {
-      setGenerateError(res.message || 'Lỗi khi lưu câu hỏi vào ngân hàng.');
+      if (res.status === 'success') {
+        setSaveSuccessMsg(res.message);
+        setGeneratedDrafts((prev) => prev.filter((q) => !selectedIds.has(q.tempId)));
+        setSelectedIds(new Set());
+      } else {
+        setGenerateError(res.message || 'Lỗi khi lưu câu hỏi vào ngân hàng.');
+      }
+    } catch (err) {
+      setGenerateError(
+        err instanceof Error ? err.message : 'Lỗi kết nối khi lưu câu hỏi vào ngân hàng.',
+      );
+    } finally {
+      setIsSaving(false);
     }
   };
 

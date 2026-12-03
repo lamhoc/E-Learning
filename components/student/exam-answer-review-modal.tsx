@@ -53,15 +53,25 @@ export function ExamAnswerReviewModal({
     setLoading(true);
     setError(null);
 
-    void fetchAttemptReviewAction(attemptId).then((res) => {
-      if (!isMounted) return;
-      setLoading(false);
-      if (res.status === 'success') {
-        setData(res.data);
-      } else {
-        setError(res.message);
-      }
-    });
+    void fetchAttemptReviewAction(attemptId)
+      .then((res) => {
+        if (!isMounted) return;
+        setLoading(false);
+        if (res.status === 'success') {
+          setData(res.data);
+        } else {
+          setError(res.message);
+        }
+      })
+      .catch((err) => {
+        if (!isMounted) return;
+        setLoading(false);
+        setError(
+          err instanceof Error
+            ? err.message
+            : 'Không thể tải dữ liệu xem lại bài thi. Vui lòng thử lại.',
+        );
+      });
 
     return () => {
       isMounted = false;
