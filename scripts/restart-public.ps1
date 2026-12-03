@@ -38,11 +38,19 @@ if ($task) {
   Start-ScheduledTask -TaskName "AutoBankELearningServer"
 }
 
-# 4. Kiem tra ket noi HTTPS thuc te
+# 4. Kiem tra ket noi HTTPS thuc te (tu dong lay DNSName hien tai tu Tailscale)
 Start-Sleep -Seconds 4
+$publicHost = "e-learning.tail3de3b4.ts.net"
 try {
-  $res = Invoke-WebRequest -Uri "https://desktop-bbe9lgh.tail3de3b4.ts.net/login" -UseBasicParsing -TimeoutSec 15
-  Write-Host "[4/4] PUBLIC HTTPS OK ($($res.StatusCode)): https://desktop-bbe9lgh.tail3de3b4.ts.net" -ForegroundColor Green
+  $tsJson = & $tsBin status --json 2>$null | ConvertFrom-Json
+  if ($tsJson -and $tsJson.Self -and $tsJson.Self.DNSName) {
+    $publicHost = $tsJson.Self.DNSName.TrimEnd(".")
+  }
+} catch {}
+
+try {
+  $res = Invoke-WebRequest -Uri "https://$publicHost/login" -UseBasicParsing -TimeoutSec 15
+  Write-Host "[4/4] PUBLIC HTTPS OK ($($res.StatusCode)): https://$publicHost" -ForegroundColor Green
 } catch {
-  Write-Host "[4/4] Canh bao kiem tra HTTPS: $($_.Exception.Message)" -ForegroundColor Yellow
+  Write-Host "[4/4] Canh bao kiem tra HTTPS (https://$publicHost): $($_.Exception.Message)" -ForegroundColor Yellow
 }

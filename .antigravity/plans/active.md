@@ -1043,7 +1043,14 @@
     + Chạy `npx tsc --noEmit` và `npm run build` đạt **0 lỗi** (32/32 static + toàn bộ dynamic routes).
     + Tạo Local Commit an toàn (TUYỆT ĐỐI không `git push`) và ghi nhận commit hash rút gọn cạnh tiêu đề Phase 89.
 
-- [x] **Phase 90 (Commit 255a86e)**: Sửa lỗi ngữ cảnh & mở rộng không gian chat tại "Gia sư AI chữa đề" + thêm tính năng Gửi ảnh phân tích (Vision AI) đồng bộ cho Học sinh & Giảng viên:
+- [x] **Phase 90 (Commit `6c1cb48`)**: Tạo bộ script cập nhật & redeploy 1-click an toàn (`scripts/update-deploy.ps1`, `update-deploy.bat`, `npm run deploy:update`, `DEPLOY.md`):
+  - [x] Tự động kiểm tra quyền Administrator (UAC elevation), chặn kéo code nếu working tree có thay đổi chưa commit (`git status --porcelain`).
+  - [x] Kéo code mới nhất bằng `git fetch origin main` + `git pull --ff-only origin main`.
+  - [x] Tự động chạy `npm install` chỉ khi `package.json`/`package-lock.json` thay đổi và chạy `npm run db:init` chỉ khi có thay đổi trong `sql/`.
+  - [x] Chạy `npm run build` kiểm tra biên dịch thành công trước khi gọi `scripts/restart-public.ps1` khởi động lại `AutoBankELearningServer` và kiểm tra `https://desktop-bbe9lgh.tail3de3b4.ts.net/login` trả HTTP 200 (tránh downtime nếu build lỗi).
+  - [x] Kiểm tra cú pháp PowerShell (`PS_SYNTAX_OK`), tạo Local Commit an toàn (không `git push`) và ghi nhận mã commit hash.
+
+- [x] **Phase 91 (Commit `255a86e`)**: Sửa lỗi ngữ cảnh & mở rộng không gian chat tại "Gia sư AI chữa đề" + thêm tính năng Gửi ảnh phân tích (Vision AI) đồng bộ cho Học sinh & Giảng viên:
   - **Nguyên nhân gốc đã xác định tại "Gia sư AI chữa đề"**:
     1. `app/api/student/exam-tutor/route.ts` nhồi toàn bộ JSON 34 câu hỏi vào `system` prompt (hàng chục nghìn ký tự) mà không nhúng trực tiếp đề bài câu đang hỏi vào ngữ cảnh trọng tâm trước tin nhắn user cuối; khi fallback qua cổng miễn phí GET (`lib/ai-provider.ts`), `system` message bị bỏ qua hoàn toàn nên AI mất đề bài và hỏi ngược lại học sinh.
     2. `ExamTutorDrawer` không gửi `selectedQuestion` / `examContext`, không tự động thu gọn danh sách câu hỏi khi bấm hỏi AI / gửi tin, và khung tin nhắn thiếu `min-h-0`.
@@ -1063,4 +1070,4 @@
     + Chạy unit test & contract test: `UNIT 1-3 PASSED`, `VISION_ROUTING_AND_PAYLOAD_CONTRACT_PASSED`, kiểm toán 224 file 0 lỗi Server/Client boundary.
     + Chạy live test ngữ cảnh Câu 2 trên 34 câu hỏi (`LIVE TEST A PASSED`: AI giải thẳng đúng `n % 2 == 0`, không hỏi ngược đề); kiểm chứng Pollinations anonymous hiện `vision: false` và bổ sung thông báo rõ yêu cầu `GEMINI_API_KEY` / `GROQ_API_KEY` khi chưa cấu hình key.
     + Chạy `npx tsc --noEmit` và `npm run build` đạt **0 lỗi** (32/32 static + toàn bộ dynamic routes).
-    + Tạo Local Commit an toàn (TUYỆT ĐỐI không `git push`) và ghi nhận commit hash rút gọn cạnh tiêu đề Phase 90.
+    + Tạo Local Commit an toàn (TUYỆT ĐỐI không `git push`) và ghi nhận commit hash rút gọn cạnh tiêu đề Phase 91.
