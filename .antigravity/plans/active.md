@@ -1043,7 +1043,7 @@
     + Chạy `npx tsc --noEmit` và `npm run build` đạt **0 lỗi** (32/32 static + toàn bộ dynamic routes).
     + Tạo Local Commit an toàn (TUYỆT ĐỐI không `git push`) và ghi nhận commit hash rút gọn cạnh tiêu đề Phase 89.
 
-- [x] **Phase 90**: Sửa lỗi ngữ cảnh & mở rộng không gian chat tại "Gia sư AI chữa đề" + thêm tính năng Gửi ảnh phân tích (Vision AI) đồng bộ cho Học sinh & Giảng viên:
+- [x] **Phase 90 (Commit 255a86e)**: Sửa lỗi ngữ cảnh & mở rộng không gian chat tại "Gia sư AI chữa đề" + thêm tính năng Gửi ảnh phân tích (Vision AI) đồng bộ cho Học sinh & Giảng viên:
   - **Nguyên nhân gốc đã xác định tại "Gia sư AI chữa đề"**:
     1. `app/api/student/exam-tutor/route.ts` nhồi toàn bộ JSON 34 câu hỏi vào `system` prompt (hàng chục nghìn ký tự) mà không nhúng trực tiếp đề bài câu đang hỏi vào ngữ cảnh trọng tâm trước tin nhắn user cuối; khi fallback qua cổng miễn phí GET (`lib/ai-provider.ts`), `system` message bị bỏ qua hoàn toàn nên AI mất đề bài và hỏi ngược lại học sinh.
     2. `ExamTutorDrawer` không gửi `selectedQuestion` / `examContext`, không tự động thu gọn danh sách câu hỏi khi bấm hỏi AI / gửi tin, và khung tin nhắn thiếu `min-h-0`.
