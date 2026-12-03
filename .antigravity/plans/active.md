@@ -1072,7 +1072,7 @@
     + Chạy `npx tsc --noEmit` và `npm run build` đạt **0 lỗi** (32/32 static + toàn bộ dynamic routes).
     + Tạo Local Commit an toàn (TUYỆT ĐỐI không `git push`) và ghi nhận commit hash rút gọn cạnh tiêu đề Phase 91.
 
-- [x] **Phase 92**: Sửa triệt để lỗi kết nối cổng Vision AI khi gửi ảnh + bổ sung tầng dự phòng OCR (`tesseract.js` `vie+eng`) chống sập 100% & sửa lỗi nút "Thử gửi lại" (Học sinh & Giảng viên):
+- [x] **Phase 92 (Commit 1345ac2)**: Sửa triệt để lỗi kết nối cổng Vision AI khi gửi ảnh + bổ sung tầng dự phòng OCR (`tesseract.js` `vie+eng`) chống sập 100% & sửa lỗi nút "Thử gửi lại" (Học sinh & Giảng viên):
   - **Nguyên nhân gốc đã xác định**:
     1. Groq Vision (`meta-llama/llama-4-scout` / `maverick`) dễ trả `400 Bad Request` khi gửi kèm `role: 'system'` dài và `max_tokens: 4096` cùng mảng `image_url`; cần gộp chỉ dẫn hệ thống ngắn gọn + lịch sử rút gọn thẳng vào 1 tin `role: 'user'` duy nhất và dùng `max_completion_tokens: 2048`.
     2. Google Gemini Vision cần bổ sung thêm `gemini-1.5-flash` trong chuỗi fallback (`2.5-flash` -> `2.0-flash` -> `1.5-flash`) và chuẩn hóa 100% cấu trúc `NormalizedImage { mimeType, base64, dataUrl }` (tránh lặp hoặc thiếu tiền tố `data:image/...;base64,`).
