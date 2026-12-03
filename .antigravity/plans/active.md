@@ -1098,7 +1098,7 @@
     + Chạy `npx tsc --noEmit` và `npm run build` đạt **0 lỗi** (32/32 static + toàn bộ dynamic routes).
     + Tạo Local Commit an toàn (TUYỆT ĐỐI không `git push`) và ghi nhận commit hash rút gọn cạnh tiêu đề Phase 92.
 
-- [x] **Phase 93**: Tổng rà soát tìm bug (QA Audit), tự động sửa an toàn (surgical fix) & dọn dẹp xóa file dư thừa không sử dụng trên toàn dự án E-Learning (Admin, Giảng viên, Học sinh):
+- [x] **Phase 93 (Commit 81b8915)**: Tổng rà soát tìm bug (QA Audit), tự động sửa an toàn (surgical fix) & dọn dẹp xóa file dư thừa không sử dụng trên toàn dự án E-Learning (Admin, Giảng viên, Học sinh):
   - **Nguyên tắc an toàn**: Chỉ sửa đúng điểm lỗi, không refactor diện rộng, không sửa schema/DB/RLS, chỉ xóa file khi đã xác minh 0 lượt tham chiếu (nghi ngờ = giữ lại), chạy `npx tsc --noEmit` sau mỗi đợt sửa/xóa.
   - [x] **Mục tiêu 1 (Quét tĩnh & Runtime toàn mã nguồn)**:
     + Quét toàn bộ 225 → 214 file mã nguồn: 0 lỗi ranh giới Server/Client (`'use client'` trong server/API/lib), 0 link nội bộ 404, 0 lỗi `await params`/`await searchParams`, 0 lộ thương hiệu cũ (`Mầm Học`/`MamHoc`), 0 lộ tag nội bộ (`[CAMERA_REQUIRED]`/`[SHOW_ANSWERS]`/`[AUTO_GRADE_ESSAY]`) hay UUID thô.
