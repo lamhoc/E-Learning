@@ -8,6 +8,7 @@ import {
   Clock3,
   Eye,
   Lock,
+  PenLine,
   Trophy,
   Zap,
 } from 'lucide-react';
@@ -148,13 +149,14 @@ function ExamCard({
             </Badge>
           )}
           {exam.auto_grade_essay ? (
-            <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30 text-[10px] font-semibold gap-1">
-              <Zap className="size-3" />
-              <span>⚡ Tự chấm tự luận</span>
+            <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30 text-[10px] font-semibold gap-1 whitespace-nowrap shrink-0">
+              <Zap className="size-3 shrink-0" />
+              <span>Tự chấm tự luận</span>
             </Badge>
           ) : (
-            <Badge variant="outline" className="border-slate-300 dark:border-slate-700 text-slate-500 dark:text-slate-400 text-[10px]">
-              <span>✍️ GV chấm tự luận</span>
+            <Badge variant="outline" className="border-slate-300 dark:border-slate-700 text-slate-500 dark:text-slate-400 text-[10px] gap-1 whitespace-nowrap shrink-0">
+              <PenLine className="size-3 shrink-0" />
+              <span>GV chấm tự luận</span>
             </Badge>
           )}
           {exam.show_answers_after_submit !== false ? (

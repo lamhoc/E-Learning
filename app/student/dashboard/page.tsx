@@ -184,8 +184,8 @@ function StudentDashboardContentSkeleton() {
         ))}
       </div>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
-        {Array.from({ length: 4 }, (_, i) => (
-          <Skeleton key={i} className="h-40 rounded-2xl" />
+        {Array.from({ length: 5 }, (_, i) => (
+          <Skeleton key={i} className="h-44 rounded-2xl" />
         ))}
       </div>
       <Skeleton className="h-48 rounded-xl" />
@@ -217,7 +217,7 @@ async function StudentDashboardDataContent() {
 
       {/* Metric Cards */}
       <section aria-label="Chỉ số học tập" className="grid gap-3 sm:gap-4 sm:grid-cols-2 xl:grid-cols-4 items-stretch w-full min-w-0">
-        <Link href="/student/classes" className="block h-full w-full text-left transition hover:opacity-95">
+        <Link href="/student/classes" className="flex h-full w-full min-w-0 text-left transition hover:opacity-95">
           <MetricCard
             label="Lớp đang tham gia"
             value={data.classes.length.toLocaleString('vi-VN')}
@@ -226,7 +226,7 @@ async function StudentDashboardDataContent() {
             tone="green"
           />
         </Link>
-        <Link href="/student/assignments" className="block h-full w-full text-left transition hover:opacity-95">
+        <Link href="/student/assignments" className="flex h-full w-full min-w-0 text-left transition hover:opacity-95">
           <MetricCard
             label="Bài tập đang mở"
             value={activeAssignmentsCount.toLocaleString('vi-VN')}
@@ -235,7 +235,7 @@ async function StudentDashboardDataContent() {
             tone="orange"
           />
         </Link>
-        <Link href="/student/exams" className="block h-full w-full text-left transition hover:opacity-95">
+        <Link href="/student/exams" className="flex h-full w-full min-w-0 text-left transition hover:opacity-95">
           <MetricCard
             label="Đề thi đang mở"
             value={data.openExams.length.toLocaleString('vi-VN')}
@@ -244,7 +244,7 @@ async function StudentDashboardDataContent() {
             tone="blue"
           />
         </Link>
-        <div className="h-full w-full">
+        <div className="flex h-full w-full min-w-0">
           <MetricCard
             label="Thông báo mới"
             value={data.notifications.filter((n) => !n.read_at).length.toLocaleString('vi-VN')}
@@ -260,7 +260,7 @@ async function StudentDashboardDataContent() {
         <p className="text-xs font-semibold uppercase tracking-widest text-slate-400">
           Khu vực học tập
         </p>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 items-stretch gap-3 sm:gap-4 w-full min-w-0">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 items-stretch gap-4 w-full min-w-0">
           {[
             {
               href: '/student/classes',
@@ -316,26 +316,26 @@ async function StudentDashboardDataContent() {
               footerClass: 'text-purple-700 dark:text-purple-400',
             },
           ].map((area) => (
-            <Link key={area.href} href={area.href} className="block h-full">
-              <div className="group h-full flex flex-col justify-between rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111C2D] p-4 xl:p-5 transition-all duration-200 hover:-translate-y-1 hover:border-[#154C99]/50 hover:shadow-md">
-                <div>
+            <Link key={area.href} href={area.href} className="flex h-full w-full min-w-0">
+              <div className="group flex-1 h-full w-full min-w-0 flex flex-col justify-between rounded-2xl border border-slate-200/90 dark:border-slate-800/80 bg-white dark:bg-[#111C2D] p-4 xl:p-5 transition-all duration-200 hover:-translate-y-0.5 hover:border-slate-300 dark:hover:border-slate-700 hover:shadow-md">
+                <div className="min-w-0">
                   <span
-                    className={`grid size-11 place-items-center rounded-xl transition-colors ${area.iconClass}`}
+                    className={`grid size-10 mb-3.5 shrink-0 place-items-center rounded-xl transition-colors ${area.iconClass}`}
                   >
                     <area.Icon className="size-5" />
                   </span>
-                  <h3 className="mt-4 flex items-start text-[15px] font-bold leading-snug text-slate-900 dark:text-white group-hover:text-primary dark:group-hover:text-[#60A5FA] min-h-[2.5rem]">
+                  <h3 className="text-[15px] font-bold leading-snug text-slate-900 dark:text-white group-hover:text-primary dark:group-hover:text-[#60A5FA] min-h-[2.75rem]">
                     {area.title}
                   </h3>
-                  <p className="mt-1.5 mb-5 text-sm leading-6 text-slate-600 dark:text-slate-400">
+                  <p className="mt-1.5 mb-4 text-xs sm:text-[13px] leading-relaxed text-slate-600 dark:text-slate-400 break-words">
                     {area.description}
                   </p>
                 </div>
                 <div
-                  className={`mt-auto pt-3 border-t border-slate-100 dark:border-slate-800/70 flex items-center justify-between text-xs font-medium ${area.footerClass}`}
+                  className={`mt-auto pt-3 border-t border-slate-100 dark:border-slate-800/70 flex items-center justify-between gap-2 text-xs font-medium ${area.footerClass}`}
                 >
-                  <span>{area.footer}</span>
-                  <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-1" />
+                  <span className="truncate">{area.footer}</span>
+                  <ArrowRight className="size-3.5 shrink-0 transition-transform group-hover:translate-x-1" />
                 </div>
               </div>
             </Link>

@@ -7,12 +7,14 @@ import {
   Check,
   CheckCircle2,
   FileQuestion,
+  FileText,
   HelpCircle,
   LoaderCircle,
   Pencil,
   Plus,
   RefreshCw,
   Sparkles,
+  Target,
   Trash2,
   X,
 } from 'lucide-react';
@@ -870,7 +872,10 @@ export function AIGeneratorModal({
                               <div className="mt-3 space-y-2 rounded-lg border border-purple-200 dark:border-purple-900/60 bg-purple-50/40 dark:bg-purple-950/20 p-3 text-xs">
                                 {draft.model_answer && (
                                   <div>
-                                    <strong className="text-purple-900 dark:text-purple-300 font-semibold">📝 Đáp án mẫu:</strong>{' '}
+                                    <strong className="inline-flex items-center gap-1.5 text-purple-900 dark:text-purple-300 font-semibold">
+                                      <FileText className="size-3.5 shrink-0" />
+                                      <span>Đáp án mẫu:</span>
+                                    </strong>
                                     <div className="mt-1 text-purple-950 dark:text-purple-200 leading-relaxed whitespace-pre-line">
                                       <MathText content={draft.model_answer} className="whitespace-pre-line" />
                                     </div>
@@ -878,7 +883,10 @@ export function AIGeneratorModal({
                                 )}
                                 {draft.grading_rubric && (
                                   <div className="pt-1 border-t border-purple-100 dark:border-purple-900/40">
-                                    <strong className="text-purple-900 dark:text-purple-300 font-semibold">🎯 Thang điểm & Rubric:</strong>{' '}
+                                    <strong className="inline-flex items-center gap-1.5 text-purple-900 dark:text-purple-300 font-semibold">
+                                      <Target className="size-3.5 shrink-0" />
+                                      <span>Thang điểm & Rubric:</span>
+                                    </strong>
                                     <div className="mt-1 text-purple-950 dark:text-purple-200 leading-relaxed whitespace-pre-line">
                                       <MathText content={draft.grading_rubric} className="whitespace-pre-line" />
                                     </div>

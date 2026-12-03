@@ -6,6 +6,7 @@ import {
   Bot,
   Check,
   Copy,
+  Play,
   RefreshCw,
   RotateCcw,
   Sparkles,
@@ -15,6 +16,7 @@ import { NotificationBell } from '@/components/layout/notification-bell';
 import { ChatMessageRenderer } from '@/components/chat/ChatMessageRenderer';
 import { ChatComposer } from '@/components/chat/ChatComposer';
 import { ImageLightboxModal } from '@/components/chat/ImageLightboxModal';
+import { MathText } from '@/components/ui/math-text';
 import {
   buildOcrPromptMessage,
   DEFAULT_IMAGE_ONLY_PROMPT,
@@ -519,9 +521,11 @@ export function AiTutorWorkspace({
                             {s.title}
                           </span>
                         </div>
-                        <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                          {s.prompt}
-                        </p>
+                        <MathText
+                          content={s.prompt}
+                          as="div"
+                          className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed"
+                        />
                       </button>
                     ))}
                   </div>
@@ -593,7 +597,7 @@ export function AiTutorWorkspace({
                           <ChatMessageRenderer content={msg.content} />
                         ) : msg.isError ? (
                           <p className="text-xs sm:text-sm font-medium whitespace-pre-wrap">
-                            ⚠️ Lỗi kết nối: {msg.content}
+                            Lỗi kết nối: {msg.content}
                           </p>
                         ) : (
                           <p className="whitespace-pre-wrap">{msg.content}</p>
@@ -613,7 +617,7 @@ export function AiTutorWorkspace({
                               <>
                                 <Check className="size-3 text-emerald-600 dark:text-emerald-400" />
                                 <span className="text-emerald-600 dark:text-emerald-400 font-semibold">
-                                  ✓ Đã sao chép
+                                  Đã sao chép
                                 </span>
                               </>
                             ) : (
@@ -639,7 +643,10 @@ export function AiTutorWorkspace({
                                   <span>Đang viết tiếp...</span>
                                 </>
                               ) : (
-                                <span>▶ Tiếp tục viết phần còn lại</span>
+                                <>
+                                  <Play className="size-3 shrink-0" />
+                                  <span>Tiếp tục viết phần còn lại</span>
+                                </>
                               )}
                             </button>
                           )}

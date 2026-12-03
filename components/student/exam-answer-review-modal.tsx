@@ -224,38 +224,41 @@ export function ExamAnswerReviewModal({
                 <button
                   type="button"
                   onClick={() => setFilter('incorrect')}
-                  className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0 transition cursor-pointer ${
                     filter === 'incorrect'
                       ? 'bg-rose-600 text-white shadow-sm'
                       : 'bg-white dark:bg-slate-800 text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60'
                   }`}
                 >
-                  ❌ Câu làm sai ({data.incorrectCount})
+                  <XCircle className="size-3.5 shrink-0" />
+                  <span>Câu làm sai ({data.incorrectCount})</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => setFilter('correct')}
-                  className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0 transition cursor-pointer ${
                     filter === 'correct'
                       ? 'bg-emerald-600 text-white shadow-sm'
                       : 'bg-white dark:bg-slate-800 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900/60'
                   }`}
                 >
-                  ✅ Câu làm đúng ({data.correctCount})
+                  <CheckCircle2 className="size-3.5 shrink-0" />
+                  <span>Câu làm đúng ({data.correctCount})</span>
                 </button>
 
                 {data.questions.some((q) => q.questionType === 'essay') && (
                   <button
                     type="button"
                     onClick={() => setFilter('essay')}
-                    className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                    className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0 transition cursor-pointer ${
                       filter === 'essay'
                         ? 'bg-purple-600 text-white shadow-sm'
                         : 'bg-white dark:bg-slate-800 text-purple-700 dark:text-purple-300 hover:bg-purple-50 dark:hover:bg-purple-950/40 border border-purple-200 dark:border-purple-900/60'
                     }`}
                   >
-                    📝 Tự luận ({data.questions.filter((q) => q.questionType === 'essay').length})
+                    <FileCheck2 className="size-3.5 shrink-0" />
+                    <span>Tự luận ({data.questions.filter((q) => q.questionType === 'essay').length})</span>
                   </button>
                 )}
               </div>
@@ -296,8 +299,9 @@ export function ExamAnswerReviewModal({
                               <XCircle className="size-3.5" /> Làm sai
                             </Badge>
                           ) : (
-                            <Badge variant="outline" className="border-amber-300 dark:border-amber-700 text-amber-700 dark:text-amber-300 text-xs">
-                              ⏳ Chờ chấm
+                            <Badge variant="outline" className="border-amber-300 dark:border-amber-700 text-amber-700 dark:text-amber-300 text-xs gap-1">
+                              <Clock className="size-3 shrink-0" />
+                              <span>Chờ chấm</span>
                             </Badge>
                           )}
                         </div>
@@ -404,8 +408,8 @@ export function ExamAnswerReviewModal({
                       {data.showAnswers && q.explanation && (
                         <div className="rounded-xl border border-blue-200/90 dark:border-blue-800/80 bg-blue-50/50 dark:bg-blue-950/30 p-4 space-y-1.5">
                           <div className="flex items-center gap-1.5 text-blue-800 dark:text-blue-300 text-xs font-bold">
-                            <Lightbulb className="size-4 text-amber-500" />
-                            <span>💡 Lời giải chi tiết:</span>
+                            <Lightbulb className="size-4 shrink-0 text-amber-500" />
+                            <span>Lời giải chi tiết:</span>
                           </div>
                           <div className="text-xs leading-relaxed text-slate-800 dark:text-slate-200 pl-5">
                             <MathText content={q.explanation} />

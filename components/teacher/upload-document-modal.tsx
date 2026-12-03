@@ -9,6 +9,7 @@ import {
   FileText,
   FileUp,
   HelpCircle,
+  Lightbulb,
   LoaderCircle,
   Pencil,
   Sparkles,
@@ -569,8 +570,9 @@ export function UploadDocumentModal({
 
                           {q.question_type === 'multiple_choice' ? (
                             q.is_red_detected ? (
-                              <Badge className="bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700/60 text-[10px] font-semibold">
-                                ✅ Đáp án đỏ tự động nhận diện
+                              <Badge className="bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700/60 text-[10px] font-semibold gap-1">
+                                <CheckCircle2 className="size-3 shrink-0" />
+                                <span>Đáp án đỏ tự động nhận diện</span>
                               </Badge>
                             ) : (
                               <Badge variant="outline" className="text-slate-500 text-[10px]">
@@ -578,8 +580,9 @@ export function UploadDocumentModal({
                               </Badge>
                             )
                           ) : q.model_answer ? (
-                            <Badge className="bg-purple-100 dark:bg-purple-950/70 text-purple-800 dark:text-purple-300 border border-purple-300 dark:border-purple-700/60 text-[10px] font-semibold">
-                              ✅ Đã tách đáp án tự luận
+                            <Badge className="bg-purple-100 dark:bg-purple-950/70 text-purple-800 dark:text-purple-300 border border-purple-300 dark:border-purple-700/60 text-[10px] font-semibold gap-1">
+                              <CheckCircle2 className="size-3 shrink-0" />
+                              <span>Đã tách đáp án tự luận</span>
                             </Badge>
                           ) : (
                             <Badge variant="outline" className="text-slate-500 text-[10px]">
@@ -773,7 +776,10 @@ export function UploadDocumentModal({
                           {/* Lời giải thích cho câu trắc nghiệm */}
                           {q.question_type === 'multiple_choice' && q.explanation && (
                             <div className="mt-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 p-3 text-[11px] text-slate-700 dark:text-slate-300">
-                              <span className="font-semibold text-slate-900 dark:text-white">💡 Giải thích chi tiết: </span>
+                              <span className="inline-flex items-center gap-1.5 font-semibold text-slate-900 dark:text-white">
+                                <Lightbulb className="size-3.5 shrink-0 text-amber-500" />
+                                <span>Giải thích chi tiết:</span>
+                              </span>
                               <div className="mt-1 leading-relaxed">
                                 <MathText content={q.explanation} />
                               </div>

@@ -195,11 +195,11 @@ export function StudentTableClient({
       {/* Bảng Dữ liệu & Thanh điều khiển */}
       <Card className="border-slate-200 dark:border-slate-800 shadow-xs bg-white dark:bg-[#111C2D]">
         <CardHeader className="border-b border-slate-100 dark:border-slate-800/80 pb-4">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-            <div>
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+            <div className="min-w-0">
               <CardTitle className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                <GraduationCap className="size-5 text-[#154C99] dark:text-[#3B82F6]" />
-                Danh sách Tài khoản Sinh viên
+                <GraduationCap className="size-5 shrink-0 text-[#154C99] dark:text-[#3B82F6]" />
+                <span>Danh sách Tài khoản Sinh viên</span>
               </CardTitle>
               <CardDescription className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
                 Xem toàn bộ tài khoản sinh viên, tra cứu thông tin và quản lý quyền truy cập.
@@ -207,13 +207,13 @@ export function StudentTableClient({
             </div>
 
             {/* Thanh Tìm kiếm & Bộ lọc trạng thái */}
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
               {/* Filter Tabs */}
-              <div className="flex rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 p-1">
+              <div className="inline-flex h-10 items-center rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 p-1 shrink-0">
                 <button
                   type="button"
                   onClick={() => setStatusFilter('all')}
-                  className={`rounded-md px-2.5 py-1 text-xs font-semibold transition ${
+                  className={`h-full whitespace-nowrap shrink-0 rounded-md px-3 text-xs font-semibold transition cursor-pointer ${
                     statusFilter === 'all'
                       ? '!bg-blue-600 !text-white shadow-md shadow-blue-600/30'
                       : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
@@ -224,7 +224,7 @@ export function StudentTableClient({
                 <button
                   type="button"
                   onClick={() => setStatusFilter('active')}
-                  className={`rounded-md px-2.5 py-1 text-xs font-semibold transition ${
+                  className={`h-full whitespace-nowrap shrink-0 rounded-md px-3 text-xs font-semibold transition cursor-pointer ${
                     statusFilter === 'active'
                       ? '!bg-blue-600 !text-white shadow-md shadow-blue-600/30'
                       : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
@@ -235,7 +235,7 @@ export function StudentTableClient({
                 <button
                   type="button"
                   onClick={() => setStatusFilter('blocked')}
-                  className={`rounded-md px-2.5 py-1 text-xs font-semibold transition ${
+                  className={`h-full whitespace-nowrap shrink-0 rounded-md px-3 text-xs font-semibold transition cursor-pointer ${
                     statusFilter === 'blocked'
                       ? '!bg-rose-600 !text-white shadow-md shadow-rose-600/30'
                       : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
@@ -246,14 +246,14 @@ export function StudentTableClient({
               </div>
 
               {/* Search input */}
-              <div className="relative min-w-56">
+              <div className="relative w-full sm:w-56 xl:w-64 shrink-0">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-slate-400 dark:text-slate-500 pointer-events-none" />
                 <Input
                   type="search"
                   placeholder="Tìm tên, email, mã SV..."
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
-                  className="pl-9 h-9 text-xs bg-white dark:bg-slate-800/80 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-muted-foreground"
+                  className="pl-9 h-10 text-xs bg-white dark:bg-slate-800/80 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-muted-foreground"
                 />
               </div>
             </div>
@@ -355,7 +355,8 @@ export function StudentTableClient({
                         </TableCell>
 
                         {/* Cột 5: Nút Hành động */}
-                        <TableCell className="pr-5 text-right">
+                        <TableCell className="pr-5 align-middle text-right whitespace-nowrap">
+                          <div className="flex items-center justify-end gap-2 whitespace-nowrap">
                           {student.isBlocked ? (
                             <Button
                               type="button"
@@ -363,13 +364,13 @@ export function StudentTableClient({
                               variant="outline"
                               disabled={isPending}
                               onClick={() => handleToggleStatus(student)}
-                              className="h-8 gap-1.5 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 bg-white dark:bg-emerald-950/40 hover:bg-emerald-50 dark:hover:bg-emerald-900/60 text-xs cursor-pointer font-medium"
+                              className="h-8 gap-1.5 whitespace-nowrap shrink-0 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 bg-white dark:bg-emerald-950/40 hover:bg-emerald-50 dark:hover:bg-emerald-900/60 text-xs cursor-pointer font-medium"
                               title="Mở khóa tài khoản sinh viên này"
                             >
                               {isRowPending ? (
-                                <Loader2 className="size-3.5 animate-spin" />
+                                <Loader2 className="size-3.5 animate-spin shrink-0" />
                               ) : (
-                                <Unlock className="size-3.5 text-emerald-600 dark:text-emerald-400" />
+                                <Unlock className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
                               )}
                               Mở khóa
                             </Button>
@@ -380,17 +381,18 @@ export function StudentTableClient({
                               variant="outline"
                               disabled={isPending}
                               onClick={() => handleToggleStatus(student)}
-                              className="h-8 gap-1.5 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 bg-white dark:bg-rose-950/40 hover:bg-rose-50 dark:hover:bg-rose-900/60 text-xs cursor-pointer font-medium"
+                              className="h-8 gap-1.5 whitespace-nowrap shrink-0 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 bg-white dark:bg-rose-950/40 hover:bg-rose-50 dark:hover:bg-rose-900/60 text-xs cursor-pointer font-medium"
                               title="Khóa tài khoản sinh viên vi phạm"
                             >
                               {isRowPending ? (
-                                <Loader2 className="size-3.5 animate-spin" />
+                                <Loader2 className="size-3.5 animate-spin shrink-0" />
                               ) : (
-                                <Ban className="size-3.5 text-rose-600 dark:text-rose-400" />
+                                <Ban className="size-3.5 shrink-0 text-rose-600 dark:text-rose-400" />
                               )}
                               Khóa
                             </Button>
                           )}
+                          </div>
                         </TableCell>
                       </TableRow>
                     );
