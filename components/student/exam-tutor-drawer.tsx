@@ -10,6 +10,7 @@ import {
   Layers,
   LoaderCircle,
   MessageCircleQuestion,
+  RefreshCw,
   Sparkles,
   X,
 } from 'lucide-react';
@@ -25,6 +26,7 @@ import {
   toApiImagePayloads,
   type ChatImageAttachment,
 } from '@/lib/chat-attachments';
+import { extractTextFromImagesClient } from '@/lib/client-ocr';
 import type { ExamContextPayload, ExamContextQuestion } from '@/lib/exam-tutor-context';
 import type { AttemptReviewQuestion } from '@/lib/student-exam-review';
 
@@ -123,8 +125,27 @@ export function ExamTutorDrawer({
   const [lightboxImage, setLightboxImage] = useState<{ dataUrl: string; name?: string } | null>(null);
   const [isLoadingHistory, setIsLoadingHistory] = useState(false);
   const [isSending, setIsSending] = useState(false);
+  const [loadingStatusText, setLoadingStatusText] = useState(
+    'Gia sư AI đang phân tích và soạn lời giải...',
+  );
   const [error, setError] = useState('');
+  const [failedPayload, setFailedPayload] = useState<{
+    text: string;
+    images: ChatImageAttachment[];
+    question: AttemptReviewQuestion | null;
+  } | null>(null);
+  const [retryAtMs, setRetryAtMs] = useState<number | null>(null);
+  const [countdownNowMs, setCountdownNowMs] = useState<number>(0);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  const hasActiveCooldown = Boolean(retryAtMs && retryAtMs > countdownNowMs);
+  useEffect(() => {
+    if (!hasActiveCooldown) return;
+    const interval = window.setInterval(() => {
+      setCountdownNowMs(Date.now());
+    }, 1000);
+    return () => window.clearInterval(interval);
+  }, [hasActiveCooldown]);
 
   const messageEndRef = useRef<HTMLDivElement>(null);
 
@@ -265,30 +286,109 @@ export function ExamTutorDrawer({
     setDraft('');
     setImages([]);
     setError('');
+    setFailedPayload(null);
+    setRetryAtMs(null);
+    setLoadingStatusText(
+      hasImages
+        ? 'Gia sư AI đang phân tích hình ảnh...'
+        : 'Gia sư AI đang phân tích và soạn lời giải...',
+    );
     setIsSending(true);
 
     try {
+      const requestBodyBase = {
+        action: 'send',
+        attemptId,
+        conversationId,
+        content,
+        selectedQuestionNumber: activeQuestion?.questionNumber ?? null,
+        examContext: buildExamContextPayload(activeQuestion ?? null),
+      };
+
       const response = await fetch('/api/student/exam-tutor', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          action: 'send',
-          attemptId,
-          conversationId,
-          content,
-          selectedQuestionNumber: activeQuestion?.questionNumber ?? null,
-          examContext: buildExamContextPayload(activeQuestion ?? null),
+          ...requestBodyBase,
           ...(hasImages ? { images: toApiImagePayloads(attachedImages) } : {}),
         }),
       });
 
       if (!response.ok) {
-        const payload = await response.json().catch(() => ({}));
+        const payload = (await response.json().catch(() => ({}))) as {
+          error?: string;
+          retryAfterSeconds?: number;
+        };
+        if (typeof payload.retryAfterSeconds === 'number' && payload.retryAfterSeconds > 0) {
+          setRetryAtMs(Date.now() + payload.retryAfterSeconds * 1000);
+          setCountdownNowMs(Date.now());
+        }
         throw new Error(payload.error || 'Không thể gửi câu hỏi.');
       }
-      if (!response.body) throw new Error('Trình duyệt không hỗ trợ nhận phản hồi streaming.');
 
-      const reader = response.body.getReader();
+      let activeResponse = response;
+      const contentType = (response.headers.get('content-type') || '').toLowerCase();
+
+      // Tầng dự phòng OCR (Tesseract.js vie+eng) khi các cổng Vision trực tiếp tạm ngưng/hết hạn mức
+      if (contentType.includes('application/json')) {
+        const jsonPayload = (await response.json().catch(() => ({}))) as {
+          needsClientOcr?: boolean;
+          visionError?: string;
+          error?: string;
+        };
+
+        if (jsonPayload.needsClientOcr && hasImages) {
+          setLoadingStatusText('Đang đọc chữ từ hình ảnh (5%)...');
+          const ocrResult = await extractTextFromImagesClient(
+            attachedImages,
+            (_pct, statusText) => {
+              setLoadingStatusText(statusText);
+            },
+          );
+
+          const extractedText = ocrResult.text.trim();
+          if (extractedText.length < 3) {
+            throw new Error(
+              'Không thể đọc rõ chữ trong hình ảnh (ảnh có thể bị mờ hoặc không có văn bản). Bạn hãy chụp rõ nét hơn, gõ thêm nội dung hoặc bấm Thử gửi lại.',
+            );
+          }
+
+          setLoadingStatusText('Gia sư AI đang giải bài từ nội dung ảnh...');
+          const ocrResponse = await fetch('/api/student/exam-tutor', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              ...requestBodyBase,
+              ocrExtractedText: extractedText,
+            }),
+          });
+
+          if (!ocrResponse.ok) {
+            const errPayload = (await ocrResponse.json().catch(() => ({}))) as {
+              error?: string;
+              retryAfterSeconds?: number;
+            };
+            if (
+              typeof errPayload.retryAfterSeconds === 'number' &&
+              errPayload.retryAfterSeconds > 0
+            ) {
+              setRetryAtMs(Date.now() + errPayload.retryAfterSeconds * 1000);
+              setCountdownNowMs(Date.now());
+            }
+            throw new Error(errPayload.error || 'Không thể kết nối gia sư AI.');
+          }
+
+          activeResponse = ocrResponse;
+        } else if (jsonPayload.error) {
+          throw new Error(jsonPayload.error);
+        }
+      }
+
+      if (!activeResponse.body) {
+        throw new Error('Trình duyệt không hỗ trợ nhận phản hồi streaming.');
+      }
+
+      const reader = activeResponse.body.getReader();
       const decoder = new TextDecoder();
       let reply = '';
 
@@ -321,6 +421,11 @@ export function ExamTutorDrawer({
             message.id !== pendingId && message.id !== `assistant-${pendingId}`,
         ),
       );
+      setFailedPayload({
+        text: rawText,
+        images: attachedImages,
+        question: activeQuestion ?? null,
+      });
       if (hasImages) {
         setImages(attachedImages);
       }
@@ -331,7 +436,17 @@ export function ExamTutorDrawer({
       setError(message);
     } finally {
       setIsSending(false);
+      setLoadingStatusText('Gia sư AI đang phân tích và soạn lời giải...');
     }
+  }
+
+  function handleRetryFailedMessage() {
+    if (!failedPayload || isSending) return;
+    const retryTarget = failedPayload;
+    setError('');
+    setFailedPayload(null);
+    setRetryAtMs(null);
+    void sendMessage(retryTarget.text, retryTarget.images, retryTarget.question);
   }
 
   function handleComposerSubmit() {
@@ -725,27 +840,48 @@ export function ExamTutorDrawer({
               )}
 
               {isSending && (
-                <div className="flex items-center gap-2 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111C2D] px-4 py-3 text-xs text-slate-600 dark:text-slate-300 max-w-xs shadow-xs animate-pulse">
-                  <LoaderCircle aria-hidden="true" className="size-3.5 animate-spin text-blue-600 dark:text-blue-400" />
-                  <span>Gia sư AI đang phân tích và soạn lời giải...</span>
+                <div className="flex items-center gap-2 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111C2D] px-4 py-3 text-xs text-slate-600 dark:text-slate-300 max-w-sm shadow-xs animate-pulse">
+                  <LoaderCircle aria-hidden="true" className="size-3.5 shrink-0 animate-spin text-blue-600 dark:text-blue-400" />
+                  <span>{loadingStatusText}</span>
                 </div>
               )}
               <div ref={messageEndRef} />
             </div>
 
-            {/* Thông báo lỗi */}
+            {/* Thông báo lỗi kèm nút Thử gửi lại (giữ nguyên ảnh & câu hỏi đang chọn) */}
             {error && (
               <div
                 role="alert"
                 className="mx-4 mt-2 flex items-start justify-between gap-2 rounded-xl border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/40 px-3.5 py-2.5 text-xs text-red-800 dark:text-red-300 sm:mx-5 shrink-0"
               >
-                <div className="flex items-start gap-2">
+                <div className="flex items-start gap-2 min-w-0">
                   <AlertCircle aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-red-600 dark:text-red-400" />
-                  <p>{error}</p>
+                  <div className="space-y-2 min-w-0">
+                    <p>{error}</p>
+                    {failedPayload && (
+                      <button
+                        type="button"
+                        onClick={handleRetryFailedMessage}
+                        disabled={isSending}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold px-3 py-1.5 shadow-2xs transition cursor-pointer disabled:opacity-50"
+                      >
+                        <RefreshCw className="size-3.5" />
+                        <span>
+                          {retryAtMs && retryAtMs > countdownNowMs
+                            ? `Thử gửi lại (khuyến nghị sau ${Math.ceil((retryAtMs - countdownNowMs) / 1000)}s)`
+                            : 'Thử gửi lại'}
+                        </span>
+                      </button>
+                    )}
+                  </div>
                 </div>
                 <button
                   type="button"
-                  onClick={() => setError('')}
+                  onClick={() => {
+                    setError('');
+                    setFailedPayload(null);
+                    setRetryAtMs(null);
+                  }}
                   className="text-red-500 hover:text-red-700 cursor-pointer shrink-0"
                   aria-label="Đóng thông báo lỗi"
                 >

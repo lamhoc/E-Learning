@@ -6,6 +6,7 @@ import {
   Bot,
   Check,
   Copy,
+  RefreshCw,
   RotateCcw,
   Sparkles,
   User,
@@ -15,11 +16,13 @@ import { ChatMessageRenderer } from '@/components/chat/ChatMessageRenderer';
 import { ChatComposer } from '@/components/chat/ChatComposer';
 import { ImageLightboxModal } from '@/components/chat/ImageLightboxModal';
 import {
+  buildOcrPromptMessage,
   DEFAULT_IMAGE_ONLY_PROMPT,
   toApiImagePayloads,
   type ApiImagePayload,
   type ChatImageAttachment,
 } from '@/lib/chat-attachments';
+import { extractTextFromImagesClient } from '@/lib/client-ocr';
 
 export type TutorSuggestion = {
   icon: string;
@@ -32,6 +35,8 @@ type UiChatMessage = {
   role: 'user' | 'assistant';
   content: string;
   images?: ChatImageAttachment[];
+  /** Nội dung văn bản đã đọc từ ảnh bằng OCR (ẩn khỏi bong bóng UI, dùng để AI giải & giữ ngữ cảnh các lượt sau) */
+  ocrContext?: string;
   isError?: boolean;
   isTruncated?: boolean;
   retryAtMs?: number;
@@ -77,12 +82,29 @@ function buildCleanApiPayload(list: UiChatMessage[]): ApiChatMessage[] {
   return sliced.map((m, idx): ApiChatMessage => {
     const baseText = m.content.trim() || DEFAULT_IMAGE_ONLY_PROMPT;
     const hasImgs = m.role === 'user' && Array.isArray(m.images) && m.images.length > 0;
+    const ocrText = m.role === 'user' && m.ocrContext ? m.ocrContext.trim() : '';
+
+    // Nếu tin user cuối cùng đã trích xuất xong văn bản OCR -> gửi Text LLM (KHÔNG đính kèm ảnh)
+    if (m.role === 'user' && idx === lastIndex && ocrText) {
+      return {
+        role: 'user',
+        content: buildOcrPromptMessage(ocrText, baseText),
+      };
+    }
 
     if (hasImgs && idx === lastIndex) {
       return {
         role: 'user',
         content: baseText,
         images: toApiImagePayloads(m.images),
+      };
+    }
+
+    // Các lượt trước từng gửi ảnh: nếu có ngữ cảnh OCR thì đính kèm gọn để lượt 2 AI nhớ chính xác đề trong ảnh
+    if (m.role === 'user' && idx !== lastIndex && ocrText) {
+      return {
+        role: 'user',
+        content: `${baseText}\n[Nội dung đã đọc từ ảnh ở lượt trước]: ${ocrText.slice(0, 1200)}`,
       };
     }
 
@@ -116,6 +138,7 @@ export function AiTutorWorkspace({
   const [images, setImages] = useState<ChatImageAttachment[]>([]);
   const [lightboxImage, setLightboxImage] = useState<{ dataUrl: string; name?: string } | null>(null);
   const [loading, setLoading] = useState(false);
+  const [loadingStatusText, setLoadingStatusText] = useState('Gia sư AI đang suy nghĩ');
   const [displayName, setDisplayName] = useState(defaultDisplayName);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [continuingId, setContinuingId] = useState<string | null>(null);
@@ -165,11 +188,36 @@ export function AiTutorWorkspace({
     inFlightRef.current = true;
     setLoading(true);
 
-    try {
-      const payloadMessages = buildCleanApiPayload(chatHistory);
-      const lastMsg = payloadMessages[payloadMessages.length - 1];
-      const latestImages = lastMsg?.role === 'user' ? lastMsg.images : undefined;
+    const payloadMessages = buildCleanApiPayload(chatHistory);
+    const lastMsg = payloadMessages[payloadMessages.length - 1];
+    const latestImages = lastMsg?.role === 'user' ? lastMsg.images : undefined;
+    setLoadingStatusText(
+      latestImages && latestImages.length > 0
+        ? 'Gia sư AI đang phân tích hình ảnh'
+        : 'Gia sư AI đang suy nghĩ',
+    );
 
+    const appendErrorMessage = (errorText: string, retryAfterSeconds?: number) => {
+      const retryAtMs =
+        typeof retryAfterSeconds === 'number' && retryAfterSeconds > 0
+          ? Date.now() + retryAfterSeconds * 1000
+          : undefined;
+      if (retryAtMs) {
+        setCountdownNowMs(Date.now());
+      }
+      setMessages((cur) => [
+        ...cur,
+        {
+          id: createMessageId(),
+          role: 'assistant',
+          content: errorText,
+          isError: true,
+          retryAtMs,
+        },
+      ]);
+    };
+
+    try {
       const response = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -184,26 +232,80 @@ export function AiTutorWorkspace({
         error?: string;
         isTruncated?: boolean;
         retryAfterSeconds?: number;
+        needsClientOcr?: boolean;
+        visionError?: string;
       };
 
-      if (!response.ok || !data.reply) {
-        const retryAtMs =
-          typeof data.retryAfterSeconds === 'number' && data.retryAfterSeconds > 0
-            ? Date.now() + data.retryAfterSeconds * 1000
-            : undefined;
-        if (retryAtMs) {
-          setCountdownNowMs(Date.now());
+      // Tầng dự phòng OCR (Tesseract.js vie+eng) khi các cổng Vision trực tiếp tạm ngưng/hết hạn mức
+      if (response.ok && data.needsClientOcr) {
+        const lastUserMsg = [...chatHistory].reverse().find((m) => m.role === 'user');
+        if (lastUserMsg && lastUserMsg.images && lastUserMsg.images.length > 0) {
+          setLoadingStatusText('Đang đọc chữ từ hình ảnh (5%)...');
+          const ocrResult = await extractTextFromImagesClient(
+            lastUserMsg.images,
+            (_pct, statusText) => {
+              setLoadingStatusText(statusText);
+            },
+          );
+
+          const extractedText = ocrResult.text.trim();
+          if (extractedText.length < 3) {
+            appendErrorMessage(
+              'Không thể đọc rõ chữ trong hình ảnh (ảnh có thể bị mờ, thiếu sáng hoặc không có văn bản). Bạn hãy chụp rõ nét hơn, gõ thêm nội dung hoặc bấm Thử gửi lại.',
+            );
+            return;
+          }
+
+          // Gắn ocrContext ẩn lên tin nhắn user để giữ nguyên giao diện sạch đẹp và lượt 2 AI vẫn nhớ nội dung ảnh
+          setMessages((cur) =>
+            cur.map((m) => (m.id === lastUserMsg.id ? { ...m, ocrContext: extractedText } : m)),
+          );
+          const ocrHistory = chatHistory.map((m) =>
+            m.id === lastUserMsg.id ? { ...m, ocrContext: extractedText } : m,
+          );
+
+          setLoadingStatusText('Gia sư AI đang giải bài từ nội dung ảnh');
+          const ocrResponse = await fetch('/api/chat', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              messages: buildCleanApiPayload(ocrHistory),
+            }),
+          });
+
+          const ocrData = (await ocrResponse.json().catch(() => ({}))) as {
+            reply?: string;
+            error?: string;
+            isTruncated?: boolean;
+            retryAfterSeconds?: number;
+          };
+
+          if (!ocrResponse.ok || !ocrData.reply) {
+            appendErrorMessage(
+              ocrData.error || 'Không thể kết nối với Gia sư AI. Vui lòng thử lại.',
+              ocrData.retryAfterSeconds,
+            );
+            return;
+          }
+
+          setMessages((cur) => [
+            ...cur,
+            {
+              id: createMessageId(),
+              role: 'assistant',
+              content: ocrData.reply!,
+              isTruncated: Boolean(ocrData.isTruncated),
+            },
+          ]);
+          return;
         }
-        setMessages((cur) => [
-          ...cur,
-          {
-            id: createMessageId(),
-            role: 'assistant',
-            content: data.error || 'Không thể kết nối với Gia sư AI. Vui lòng thử lại.',
-            isError: true,
-            retryAtMs,
-          },
-        ]);
+      }
+
+      if (!response.ok || !data.reply) {
+        appendErrorMessage(
+          data.error || 'Không thể kết nối với Gia sư AI. Vui lòng thử lại.',
+          data.retryAfterSeconds,
+        );
         return;
       }
 
@@ -219,18 +321,11 @@ export function AiTutorWorkspace({
     } catch (error) {
       const message =
         error instanceof Error ? error.message : 'Hiện không thể kết nối tới máy chủ AI.';
-      setMessages((cur) => [
-        ...cur,
-        {
-          id: createMessageId(),
-          role: 'assistant',
-          content: message,
-          isError: true,
-        },
-      ]);
+      appendErrorMessage(message);
     } finally {
       inFlightRef.current = false;
       setLoading(false);
+      setLoadingStatusText('Gia sư AI đang suy nghĩ');
     }
   }
 
@@ -272,8 +367,16 @@ export function AiTutorWorkspace({
     const lastUserIndex = messages.map((m) => m.role).lastIndexOf('user');
     if (lastUserIndex === -1) return;
 
-    // Xóa bong bóng lỗi cũ, giữ nguyên tin nhắn user cuối cùng (bao gồm cả ảnh đính kèm nếu có)
-    const cleanHistory = messages.slice(0, lastUserIndex + 1).filter((m) => !m.isError);
+    // Xóa bong bóng lỗi cũ, giữ nguyên đầy đủ nội dung & ảnh đính kèm của tin user cuối cùng
+    const lastUser = messages[lastUserIndex];
+    const cleanHistory = messages
+      .slice(0, lastUserIndex + 1)
+      .filter((m) => !m.isError)
+      .map((m) =>
+        m.id === lastUser.id && m.images && m.images.length > 0
+          ? { ...m, ocrContext: undefined }
+          : m,
+      );
     setMessages(cleanHistory);
     await executeChat(cleanHistory);
   }
@@ -559,11 +662,11 @@ export function AiTutorWorkspace({
                                 disabled={isBusy}
                                 className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold px-3 py-1.5 shadow-2xs transition cursor-pointer disabled:opacity-50"
                               >
-                                <RotateCcw className="size-3.5" />
+                                <RefreshCw className="size-3.5" />
                                 <span>
                                   {remainingSec > 0
-                                    ? `🔄 Thử gửi lại (khuyến nghị sau ${remainingSec}s)`
-                                    : '🔄 Thử gửi lại'}
+                                    ? `Thử gửi lại (khuyến nghị sau ${remainingSec}s)`
+                                    : 'Thử gửi lại'}
                                 </span>
                               </button>
                             </div>
@@ -581,7 +684,7 @@ export function AiTutorWorkspace({
                   </div>
                   <div className="rounded-2xl rounded-tl-sm border border-[#d9e3dc] dark:border-slate-800 bg-white dark:bg-[#111C2D] px-4 py-3 shadow-2xs">
                     <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 font-medium">
-                      <span>Gia sư AI đang suy nghĩ</span>
+                      <span>{loadingStatusText}</span>
                       <div className="flex items-center gap-1" aria-hidden="true">
                         <span className="size-1.5 animate-bounce rounded-full bg-emerald-600 dark:bg-emerald-400 [animation-delay:0ms]" />
                         <span className="size-1.5 animate-bounce rounded-full bg-emerald-600 dark:bg-emerald-400 [animation-delay:150ms]" />

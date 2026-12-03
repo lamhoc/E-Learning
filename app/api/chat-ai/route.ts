@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getCurrentUser } from '@/lib/auth-cache';
 import {
   AiRateLimitError,
+  AiVisionUnavailableError,
   callAiChatCompletion,
   callAiChatStream,
   hasVisionImages,
@@ -21,7 +22,7 @@ import {
   buildVisionSystemPromptAddition,
   type ExamContextPayload,
 } from '@/lib/exam-tutor-context';
-import { DEFAULT_IMAGE_ONLY_PROMPT } from '@/lib/chat-attachments';
+import { DEFAULT_IMAGE_ONLY_PROMPT, normalizeImageList } from '@/lib/chat-attachments';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -126,11 +127,11 @@ export async function POST(request: Request) {
     });
   }
 
-  // Nếu client truyền `images` ở root body -> gắn vào tin nhắn `user` cuối cùng
+  // Gom ảnh từ cả `body.images` lẫn `messages[last].images`, khử trùng và chuẩn hóa thành NormalizedImage[]
   if (rootImages.length > 0 && messages.length > 0) {
     const lastMsg = messages[messages.length - 1];
-    if (lastMsg.role === 'user' && (!lastMsg.images || lastMsg.images.length === 0)) {
-      lastMsg.images = rootImages;
+    if (lastMsg.role === 'user') {
+      lastMsg.images = normalizeImageList([...(lastMsg.images || []), ...rootImages]);
     }
   }
 
@@ -256,10 +257,10 @@ QUY TẮC TRÌNH BÀY & TOÁN HỌC:
     }),
   ];
 
-  const requestTimeoutMs = requestHasImages ? 18000 : 10000;
+  const requestTimeoutMs = requestHasImages ? 20000 : 10000;
 
   // 3. Xử lý Streaming (SSE) nếu client yêu cầu
-  if (isStreamRequested) {
+  if (isStreamRequested && !requestHasImages) {
     try {
       const { stream } = await callAiChatStream({
         messages: aiMessages,
@@ -300,7 +301,6 @@ QUY TẮC TRÌNH BÀY & TOÁN HỌC:
   }
 
   // 4. Xử lý Completion qua Multi-Provider Cascade (tự động tách Vision Multimodal nếu có ảnh)
-  let visionConfigError: string | null = null;
   try {
     const result = await callAiChatCompletion({
       messages: aiMessages,
@@ -318,6 +318,13 @@ QUY TẮC TRÌNH BÀY & TOÁN HỌC:
       });
     }
   } catch (aiErr) {
+    if (aiErr instanceof AiVisionUnavailableError) {
+      // Báo cờ `needsClientOcr: true` để Client tự động đọc chữ bằng Tesseract OCR (vie+eng) rồi gọi lại Text LLM
+      return NextResponse.json({
+        needsClientOcr: true,
+        visionError: aiErr.message,
+      });
+    }
     if (aiErr instanceof AiRateLimitError) {
       return NextResponse.json(
         {
@@ -330,28 +337,22 @@ QUY TẮC TRÌNH BÀY & TOÁN HỌC:
         },
       );
     }
-    if (
-      requestHasImages &&
-      aiErr instanceof Error &&
-      aiErr.message.includes('GEMINI_API_KEY')
-    ) {
-      visionConfigError = aiErr.message;
+    if (requestHasImages) {
+      console.error('[Chat-AI Vision] Cổng Vision AI lỗi bất ngờ, kích hoạt fallback OCR:', aiErr);
+      return NextResponse.json({
+        needsClientOcr: true,
+        visionError: 'Chuyển sang nhận diện chữ (OCR) từ hình ảnh.',
+      });
     }
     console.warn(
-      requestHasImages
-        ? '[Chat-AI Vision] Tất cả cổng Vision AI (Gemini, Groq Llama 4, Free Vision) đều không khả dụng:'
-        : '[Chat-AI] Tất cả các cổng AI trực tuyến (Gemini, Groq, Free Gateway) đều không khả dụng:',
+      '[Chat-AI] Tất cả các cổng AI trực tuyến (Gemini, Groq, Free Gateway) đều không khả dụng:',
       aiErr,
     );
   }
 
   return NextResponse.json(
     {
-      error:
-        visionConfigError ||
-        (requestHasImages
-          ? 'Hiện không thể kết nối tới cổng Vision AI để phân tích hình ảnh. Vui lòng thử gửi lại sau giây lát.'
-          : 'Hiện không thể kết nối tới máy chủ AI. Vui lòng kiểm tra kết nối mạng và nhấn "Thử gửi lại".'),
+      error: 'Hiện không thể kết nối tới máy chủ AI. Vui lòng kiểm tra kết nối mạng và nhấn "Thử gửi lại".',
     },
     { status: 503 },
   );

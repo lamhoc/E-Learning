@@ -8,10 +8,11 @@ import {
 import {
   DEFAULT_IMAGE_ONLY_PROMPT,
   MAX_IMAGES_PER_MESSAGE,
-  type ApiImagePayload,
+  normalizeImageList,
+  type NormalizedImage,
 } from './chat-attachments';
 
-export type AiImageInput = ApiImagePayload;
+export type AiImageInput = NormalizedImage;
 
 export type AiChatMessage = {
   role: 'system' | 'user' | 'assistant';
@@ -55,6 +56,19 @@ export class AiRateLimitError extends Error {
   }
 }
 
+/**
+ * Lỗi toàn bộ cổng Vision AI trực tiếp tạm không khả dụng -> tín hiệu kích hoạt tầng dự phòng OCR -> Text LLM.
+ */
+export class AiVisionUnavailableError extends Error {
+  readonly diagnostics: string[];
+
+  constructor(message: string, diagnostics: string[] = []) {
+    super(message);
+    this.name = 'AiVisionUnavailableError';
+    this.diagnostics = diagnostics;
+  }
+}
+
 function parseRetryAfterSeconds(bodyText: string, headerVal: string | null): number | null {
   if (headerVal) {
     const parsed = Number(headerVal);
@@ -86,6 +100,7 @@ const DEFAULT_GEMINI_CANDIDATE_MODELS: string[] = [
 const VISION_GEMINI_CANDIDATE_MODELS: string[] = [
   'gemini-2.5-flash',
   'gemini-2.0-flash',
+  'gemini-1.5-flash',
 ];
 
 const VISION_GROQ_CANDIDATE_MODELS: string[] = [
@@ -97,48 +112,19 @@ const VISION_GROQ_CANDIDATE_MODELS: string[] = [
 const MODEL_SAFE_MAX_TOKENS: Record<string, number> = {
   'gemini-2.5-flash': 4096,
   'gemini-2.0-flash': 4096,
+  'gemini-1.5-flash': 4096,
   'llama-3.3-70b-versatile': 4096,
-  'meta-llama/llama-4-scout-17b-16e-instruct': 4096,
-  'meta-llama/llama-4-maverick-17b-128e-instruct': 4096,
+  'meta-llama/llama-4-scout-17b-16e-instruct': 2048,
+  'meta-llama/llama-4-maverick-17b-128e-instruct': 2048,
   'qwen/qwen3-32b': 4096,
   'llama-3.1-8b-instant': 2048,
 };
 
-const DATA_URL_IMAGE_RE = /^data:(image\/(?:png|jpeg|jpg|webp|gif));base64,([A-Za-z0-9+/=\r\n]+)$/i;
-const MAX_SINGLE_IMAGE_BASE64_CHARS = 3_500_000; // ~2.5MB
-
 /**
- * Chuẩn hóa & kiểm duyệt mảng ảnh đính kèm trước khi đưa vào lõi Vision AI.
+ * Chuẩn hóa & kiểm duyệt mảng ảnh đính kèm về `NormalizedImage[]` (hỗ trợ cả `dataUrl` lẫn `base64` thuần).
  */
 export function sanitizeImageAttachments(raw: unknown): AiImageInput[] {
-  if (!Array.isArray(raw) || raw.length === 0) return [];
-  const valid: AiImageInput[] = [];
-
-  for (const item of raw) {
-    if (valid.length >= MAX_IMAGES_PER_MESSAGE) break;
-    if (!item || typeof item !== 'object') continue;
-    const obj = item as Record<string, unknown>;
-    const dataUrl = typeof obj.dataUrl === 'string' ? obj.dataUrl.trim() : '';
-    if (!dataUrl || dataUrl.length > MAX_SINGLE_IMAGE_BASE64_CHARS) continue;
-
-    const match = DATA_URL_IMAGE_RE.exec(dataUrl);
-    if (!match) continue;
-
-    const detectedMime = match[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : match[1].toLowerCase();
-    const rawBase64 = match[2].replace(/\s+/g, '');
-    if (!rawBase64) continue;
-
-    const cleanDataUrl = `data:${detectedMime};base64,${rawBase64}`;
-    const name = typeof obj.name === 'string' && obj.name.trim() ? obj.name.trim().slice(0, 120) : undefined;
-
-    valid.push({
-      dataUrl: cleanDataUrl,
-      mimeType: detectedMime,
-      name,
-    });
-  }
-
-  return valid;
+  return normalizeImageList(raw, MAX_IMAGES_PER_MESSAGE);
 }
 
 export function hasVisionImages(messages: AiChatMessage[]): boolean {
@@ -887,8 +873,61 @@ function buildOpenAiMultimodalMessages(messages: AiChatMessage[]) {
 }
 
 /**
- * Vision Cổng 1: Google Gemini Vision (`gemini-2.5-flash` -> `gemini-2.0-flash`)
- * Truyền ảnh bằng `inline_data: { mime_type, data }`.
+ * Xây dựng 1 tin nhắn `user` multimodal duy nhất cho Groq Vision (gộp chỉ dẫn hệ thống ngắn gọn +
+ * lịch sử gần nhất + câu hỏi hiện tại vào thẳng phần `text`, KHÔNG gửi `role: 'system'` riêng
+ * để triệt tiêu hoàn toàn lỗi `400 Bad Request` trên Groq Vision endpoint).
+ */
+function buildGroqSingleUserVisionMessages(messages: AiChatMessage[]) {
+  const systemText = messages
+    .filter((m) => m.role === 'system')
+    .map((m) => m.content.trim())
+    .filter(Boolean)
+    .join('\n')
+    .slice(0, 1200);
+
+  const nonSystem = messages.filter((m) => m.role !== 'system');
+  const lastUserIndex = nonSystem.map((m) => m.role).lastIndexOf('user');
+  const latestUser = lastUserIndex >= 0 ? nonSystem[lastUserIndex] : nonSystem[nonSystem.length - 1];
+  const prevHistory = lastUserIndex > 0 ? nonSystem.slice(Math.max(0, lastUserIndex - 4), lastUserIndex) : [];
+
+  const compactHistory = prevHistory
+    .map((m) => `${m.role === 'user' ? 'Người dùng' : 'Gia sư AI'}: ${m.content.replace(/\s+/g, ' ').slice(0, 320)}`)
+    .join('\n');
+
+  const promptParts: string[] = [];
+  if (systemText) {
+    promptParts.push(
+      `[CHỈ DẪN]: Bạn là Gia sư AI LHU. Hãy đọc chính xác toàn bộ chữ, công thức, code trong ảnh đính kèm, giải chi tiết từng bước bằng tiếng Việt, dùng KaTeX ($...$, $$...$$), KHÔNG xuất bảng Markdown.\n${systemText}`,
+    );
+  } else {
+    promptParts.push(
+      '[CHỈ DẪN]: Bạn là Gia sư AI LHU. Đọc kỹ hình ảnh đính kèm, phân tích và giải chi tiết từng bước bằng tiếng Việt, dùng KaTeX ($...$, $$...$$), KHÔNG xuất bảng Markdown.',
+    );
+  }
+  if (compactHistory) {
+    promptParts.push(`[NGỮ CẢNH HỘI THOẠI TRƯỚC]:\n${compactHistory}`);
+  }
+  promptParts.push(`[YÊU CẦU HIỆN TẠI]:\n${latestUser?.content || DEFAULT_IMAGE_ONLY_PROMPT}`);
+
+  const latestImages = latestUser?.images || [];
+
+  return [
+    {
+      role: 'user' as const,
+      content: [
+        { type: 'text' as const, text: promptParts.join('\n\n') },
+        ...latestImages.map((img) => ({
+          type: 'image_url' as const,
+          image_url: { url: img.dataUrl },
+        })),
+      ],
+    },
+  ];
+}
+
+/**
+ * Vision Cổng 1: Google Gemini Vision (`gemini-2.5-flash` -> `gemini-2.0-flash` -> `gemini-1.5-flash`)
+ * Truyền ảnh bằng `inline_data: { mime_type, data: <RAW_BASE64> }` (TUYỆT ĐỐI dùng base64 thuần không tiền tố).
  */
 export async function callGoogleGeminiVisionCompletion(
   options: AiCompletionOptions,
@@ -916,8 +955,7 @@ export async function callGoogleGeminiVisionCompletion(
 
     if (role === 'user' && Array.isArray(m.images) && m.images.length > 0) {
       for (const img of m.images) {
-        const commaIdx = img.dataUrl.indexOf(',');
-        const rawBase64 = commaIdx !== -1 ? img.dataUrl.slice(commaIdx + 1) : '';
+        const rawBase64 = img.base64?.trim();
         if (rawBase64) {
           parts.push({
             inline_data: {
@@ -955,7 +993,7 @@ export async function callGoogleGeminiVisionCompletion(
     if (!candidateModels.includes(m)) candidateModels.push(m);
   }
 
-  const timeoutMs = Math.max(options.requestTimeoutMs ?? 18000, 18000);
+  const timeoutMs = Math.max(options.requestTimeoutMs ?? 20000, 20000);
   let lastError: unknown = null;
 
   for (const model of candidateModels) {
@@ -963,7 +1001,7 @@ export async function callGoogleGeminiVisionCompletion(
     const payload: Record<string, unknown> = {
       contents,
       generationConfig: {
-        temperature: options.temperature ?? 0.3,
+        temperature: options.temperature ?? 0.4,
         maxOutputTokens: maxTokens,
       },
     };
@@ -987,7 +1025,7 @@ export async function callGoogleGeminiVisionCompletion(
 
       if (!res.ok) {
         const errText = await res.text().catch(() => '');
-        const detail = `Gemini Vision [${model}] HTTP ${res.status}: ${errText.slice(0, 240)}`;
+        const detail = `Gemini Vision [${model}] HTTP ${res.status}: ${errText.slice(0, 320)}`;
         console.error(`[AI-Vision] ${detail}`);
         throw new Error(detail);
       }
@@ -1024,7 +1062,8 @@ export async function callGoogleGeminiVisionCompletion(
 
 /**
  * Vision Cổng 2: Groq Multimodal Vision (`llama-4-scout` -> `llama-4-maverick`)
- * TUYỆT ĐỐI không gửi sang model text-only như llama-3.3-70b-versatile / llama-3.1-8b-instant.
+ * Gộp chỉ dẫn hệ thống + lịch sử rút gọn vào 1 tin nhắn `role: 'user'` duy nhất (KHÔNG gửi `role: 'system'` riêng),
+ * dùng `max_completion_tokens: 2048` để tránh hoàn toàn lỗi `400 Bad Request` trên Groq Vision endpoint.
  */
 export async function callGroqVisionCompletion(
   options: AiCompletionOptions,
@@ -1035,14 +1074,14 @@ export async function callGroqVisionCompletion(
   }
 
   const endpoint = `${groqBaseUrl.replace(/\/$/, '')}/chat/completions`;
-  const multimodalMessages = buildOpenAiMultimodalMessages(options.messages);
-  const timeoutMs = Math.max(options.requestTimeoutMs ?? 18000, 18000);
+  const singleUserMessages = buildGroqSingleUserVisionMessages(options.messages);
+  const timeoutMs = Math.max(options.requestTimeoutMs ?? 20000, 20000);
 
   let lastError: unknown = null;
   const rateLimitedModels: string[] = [];
 
   const invokeModel = async (model: string): Promise<AiCompletionResult | null> => {
-    const maxTokens = resolveSafeMaxTokens(model, options.max_tokens);
+    const maxTokens = Math.min(options.max_tokens ?? 2048, 2048);
     const res = await fetchWithTimeout(
       endpoint,
       {
@@ -1053,9 +1092,9 @@ export async function callGroqVisionCompletion(
         },
         body: JSON.stringify({
           model,
-          messages: multimodalMessages,
-          temperature: options.temperature ?? 0.3,
-          max_tokens: maxTokens,
+          messages: singleUserMessages,
+          temperature: options.temperature ?? 0.35,
+          max_completion_tokens: maxTokens,
         }),
       },
       timeoutMs,
@@ -1063,9 +1102,9 @@ export async function callGroqVisionCompletion(
 
     if (!res.ok) {
       const errText = await res.text().catch(() => '');
-      const err = new Error(`Groq Vision [${model}] HTTP ${res.status}: ${errText.slice(0, 260)}`) as Error & {
-        status?: number;
-      };
+      const detail = `Groq Vision [${model}] HTTP ${res.status}: ${errText.slice(0, 320)}`;
+      console.error(`[AI-Vision] ${detail}`);
+      const err = new Error(detail) as Error & { status?: number };
       err.status = res.status;
       throw err;
     }
@@ -1093,7 +1132,9 @@ export async function callGroqVisionCompletion(
       lastError = err;
       const status = (err as { status?: number })?.status;
       const msg = err instanceof Error ? err.message : String(err);
-      console.error(`[AI-Vision] Groq [${model}] thất bại:`, msg);
+      if (!msg.startsWith('Groq Vision [')) {
+        console.error(`[AI-Vision] Groq [${model}] thất bại:`, msg);
+      }
       if (status === 429 || msg.includes('429')) {
         rateLimitedModels.push(model);
       }
@@ -1123,7 +1164,7 @@ export async function callFreeVisionCompletion(
 ): Promise<AiCompletionResult> {
   const postEndpoint = 'https://text.pollinations.ai/openai';
   const pollinationsKey = (process.env.POLLINATIONS_API_KEY || '').trim().replace(/^["']|["']$/g, '');
-  const timeoutMs = Math.max(options.requestTimeoutMs ?? 24000, 22000);
+  const timeoutMs = Math.max(options.requestTimeoutMs ?? 20000, 20000);
 
   const multimodalMessages = buildOpenAiMultimodalMessages(options.messages);
   const candidateModels = pollinationsKey ? ['openai', 'openai-large', 'gemini'] : ['openai'];
@@ -1164,19 +1205,25 @@ export async function callFreeVisionCompletion(
         rawText = rawBody.trim();
       }
       const cleanText = stripThinkingTags(rawText);
-      if (cleanText && !cleanText.startsWith('<!DOCTYPE') && !cleanText.startsWith('<html')) {
+      const looksLikeError =
+        !cleanText ||
+        cleanText.startsWith('<!DOCTYPE') ||
+        cleanText.startsWith('<html') ||
+        /^error:/i.test(cleanText);
+      if (!looksLikeError) {
         return {
           content: cleanText,
           modelUsed: `pollinations-${model}-vision`,
           finishReason,
         };
       }
+      console.error(`[AI-Vision] Free Vision Gateway [${model}] trả về nội dung rỗng/HTML lỗi.`);
       return null;
     }
 
     const errBody = await res.text().catch(() => '');
     console.error(
-      `[AI-Vision] Free Vision Gateway [${model}] HTTP ${res.status}: ${errBody.slice(0, 240)}`,
+      `[AI-Vision] Free Vision Gateway [${model}] HTTP ${res.status}: ${errBody.slice(0, 320)}`,
     );
     if (res.status === 402 || res.status === 429) {
       const retrySec = parseRetryAfterSeconds(errBody, res.headers.get('retry-after')) ?? 30;
@@ -1198,13 +1245,13 @@ export async function callFreeVisionCompletion(
     }
     if (first && 'rateLimitedSeconds' in first) {
       const waitSec = first.rateLimitedSeconds;
-      if (waitSec <= 12) {
+      if (waitSec <= 8) {
         await sleep((waitSec + 1) * 1000);
         const retry = await invoke(model);
         if (retry && 'content' in retry) return retry;
       }
       throw new AiRateLimitError(
-        `Cổng phân tích ảnh AI miễn phí đang tạm giới hạn tần suất (vui lòng đợi khoảng ${waitSec} giây rồi bấm "Thử gửi lại", hoặc cấu hình GEMINI_API_KEY / GROQ_API_KEY trong .env.local).`,
+        `Cổng phân tích ảnh AI miễn phí đang tạm giới hạn tần suất (${waitSec}s).`,
         waitSec,
         429,
       );
@@ -1213,7 +1260,7 @@ export async function callFreeVisionCompletion(
 
   if (sawUnsupported) {
     throw new Error(
-      'Cổng AI miễn phí ẩn danh hiện chỉ hỗ trợ văn bản. Vui lòng cấu hình GEMINI_API_KEY hoặc GROQ_API_KEY trong .env.local để kích hoạt Vision AI phân tích hình ảnh.',
+      'Cổng AI miễn phí ẩn danh hiện chỉ hỗ trợ văn bản (vision: false).',
     );
   }
 
@@ -1223,6 +1270,8 @@ export async function callFreeVisionCompletion(
 /**
  * Luồng điều phối Vision Multimodal riêng biệt (chỉ dùng khi request CÓ ĐÍNH KÈM ẢNH):
  * Cổng 1 Google Gemini Vision -> Cổng 2 Groq Llama 4 Vision -> Cổng 3 Free Vision Gateway.
+ * Nếu toàn bộ 3 cổng Vision trực tiếp đều thất bại, ném `AiVisionUnavailableError` để API
+ * báo cờ `needsClientOcr: true` kích hoạt tầng dự phòng OCR (`tesseract.js`) -> Text LLM.
  */
 export async function callVisionAiChatCompletion(
   options: AiCompletionOptions,
@@ -1232,13 +1281,15 @@ export async function callVisionAiChatCompletion(
       ? options.providerOrder
       : ['gemini', 'groq', 'free'];
 
-  const hasConfiguredPaidVisionKey = Boolean(getGeminiConfig().apiKey || getAiConfig().apiKey);
   const gatewayErrors: string[] = [];
 
   for (const gateway of order) {
     if (gateway === 'gemini') {
       const { apiKey } = getGeminiConfig();
-      if (!apiKey) continue;
+      if (!apiKey) {
+        gatewayErrors.push('Gemini Vision: chưa cấu hình GEMINI_API_KEY');
+        continue;
+      }
       try {
         return await callGoogleGeminiVisionCompletion(options);
       } catch (err) {
@@ -1247,7 +1298,10 @@ export async function callVisionAiChatCompletion(
       }
     } else if (gateway === 'groq') {
       const { apiKey } = getAiConfig();
-      if (!apiKey) continue;
+      if (!apiKey) {
+        gatewayErrors.push('Groq Vision: chưa cấu hình GROQ_API_KEY');
+        continue;
+      }
       try {
         return await callGroqVisionCompletion(options);
       } catch (err) {
@@ -1258,22 +1312,17 @@ export async function callVisionAiChatCompletion(
       try {
         return await callFreeVisionCompletion(options);
       } catch (err) {
-        if (err instanceof AiRateLimitError) {
-          throw err;
-        }
         const reason = err instanceof Error ? err.message : String(err);
         gatewayErrors.push(`Free Vision: ${reason}`);
       }
     }
   }
 
-  console.error('[AI-Vision] Toàn bộ các cổng Vision AI đều thất bại:', gatewayErrors.join(' | '));
-  if (!hasConfiguredPaidVisionKey) {
-    throw new Error(
-      'Tính năng phân tích hình ảnh (Vision AI) cần cấu hình GEMINI_API_KEY hoặc GROQ_API_KEY trong .env.local (cổng miễn phí ẩn danh hiện chỉ hỗ trợ văn bản).',
-    );
-  }
-  throw new Error('Không thể phân tích hình ảnh qua các cổng Vision AI (Gemini, Groq Llama 4, Free Gateway).');
+  console.error('[AI-Vision] Toàn bộ 3 cổng Vision trực tiếp thất bại (sẽ chuyển tầng OCR):', gatewayErrors.join(' | '));
+  throw new AiVisionUnavailableError(
+    'Các cổng Vision AI trực tiếp đang tạm không khả dụng, chuyển sang nhận diện chữ (OCR).',
+    gatewayErrors,
+  );
 }
 
 /**
@@ -1285,7 +1334,7 @@ async function executeSingleTurn(options: AiCompletionOptions): Promise<AiComple
   if (hasVisionImages(options.messages)) {
     return callVisionAiChatCompletion({
       ...options,
-      requestTimeoutMs: Math.max(options.requestTimeoutMs ?? 18000, 18000),
+      requestTimeoutMs: Math.max(options.requestTimeoutMs ?? 20000, 20000),
     });
   }
 
