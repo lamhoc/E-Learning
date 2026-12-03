@@ -88,107 +88,107 @@ export function StudentResultsClient({
   return (
     <div className="space-y-6">
       {/* 4 Thẻ KPI Tổng quan — đọc trực tiếp từ Single Source of Truth */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 items-stretch">
-        <Card className="h-full flex flex-col justify-between rounded-2xl border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111C2D]">
-          <CardContent className="flex items-center gap-4 p-5 h-full">
-            <div className="grid size-12 shrink-0 place-items-center rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400">
-              <Trophy className="size-6" />
+      <div className="grid grid-cols-1 gap-3 xl:gap-4 sm:grid-cols-2 xl:grid-cols-4 items-stretch w-full min-w-0">
+        <Card className="h-full w-full min-w-0 flex flex-col justify-between rounded-2xl border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111C2D]">
+          <CardContent className="flex items-center gap-3 p-4 h-full min-w-0">
+            <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400">
+              <Trophy className="size-5" />
             </div>
-            <div className="min-w-0">
-              <p className="text-xs font-bold uppercase tracking-wide text-slate-600 dark:text-slate-200">
+            <div className="min-w-0 flex-1">
+              <p className="text-[11px] font-bold uppercase tracking-wide text-slate-600 dark:text-slate-200 leading-snug break-words">
                 ĐIỂM TRUNG BÌNH THI
               </p>
-              <p className="text-2xl font-bold tabular-nums text-amber-600 dark:text-amber-400">
+              <p className="mt-0.5 text-2xl font-bold tabular-nums text-amber-600 dark:text-amber-400">
                 {stats.averageExamScoreDisplay}{' '}
                 <span className="text-xs font-normal text-slate-500">/ 10</span>
               </p>
-              <p className="text-xs text-slate-600 dark:text-slate-300">
+              <p className="text-xs leading-snug text-slate-600 dark:text-slate-300 break-words">
                 Từ {stats.gradedExamCount} đề thi có điểm chính thức
               </p>
             </div>
           </CardContent>
         </Card>
 
-        <Card className="h-full flex flex-col justify-between rounded-2xl border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111C2D]">
-          <CardContent className="flex items-center gap-4 p-5 h-full">
-            <div className="grid size-12 shrink-0 place-items-center rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
-              <CheckCircle2 className="size-6" />
+        <Card className="h-full w-full min-w-0 flex flex-col justify-between rounded-2xl border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111C2D]">
+          <CardContent className="flex items-center gap-3 p-4 h-full min-w-0">
+            <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+              <CheckCircle2 className="size-5" />
             </div>
-            <div className="min-w-0">
-              <p className="text-xs font-bold uppercase tracking-wide text-slate-600 dark:text-slate-200">
+            <div className="min-w-0 flex-1">
+              <p className="text-[11px] font-bold uppercase tracking-wide text-slate-600 dark:text-slate-200 leading-snug break-words">
                 TỶ LỆ ĐẠT (≥ 5.0)
               </p>
-              <p className="text-2xl font-bold tabular-nums text-slate-900 dark:text-white">
+              <p className="mt-0.5 text-2xl font-bold tabular-nums text-slate-900 dark:text-white">
                 {stats.passRate}%
               </p>
-              <p className="text-xs text-slate-600 dark:text-slate-300">
+              <p className="text-xs leading-snug text-slate-600 dark:text-slate-300 break-words">
                 {stats.passedExamCount} / {stats.gradedExamCount} đề thi đạt
               </p>
             </div>
           </CardContent>
         </Card>
 
-        <Card className="h-full flex flex-col justify-between rounded-2xl border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111C2D]">
-          <CardContent className="flex items-center gap-4 p-5 h-full">
-            <div className="grid size-12 shrink-0 place-items-center rounded-xl bg-sky-500/15 text-sky-600 dark:text-sky-400">
-              <FileCheck2 className="size-6" />
+        <Card className="h-full w-full min-w-0 flex flex-col justify-between rounded-2xl border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111C2D]">
+          <CardContent className="flex items-center gap-3 p-4 h-full min-w-0">
+            <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-sky-500/15 text-sky-600 dark:text-sky-400">
+              <FileCheck2 className="size-5" />
             </div>
-            <div className="min-w-0">
-              <p className="text-xs font-bold uppercase tracking-wide text-slate-600 dark:text-slate-200">
+            <div className="min-w-0 flex-1">
+              <p className="text-[11px] font-bold uppercase tracking-wide text-slate-600 dark:text-slate-200 leading-snug break-words">
                 BÀI TẬP ĐÃ NỘP
               </p>
-              <p className="text-2xl font-bold tabular-nums text-slate-900 dark:text-white">
+              <p className="mt-0.5 text-2xl font-bold tabular-nums text-slate-900 dark:text-white">
                 {stats.submittedAssignmentCount}
               </p>
-              <p className="text-xs text-slate-600 dark:text-slate-300">Bài tập các lớp đang học</p>
+              <p className="text-xs leading-snug text-slate-600 dark:text-slate-300 break-words">Bài tập các lớp đang học</p>
             </div>
           </CardContent>
         </Card>
 
-        <Card className="h-full flex flex-col justify-between rounded-2xl border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111C2D]">
-          <CardContent className="flex items-center gap-4 p-5 h-full">
-            <div className="grid size-12 shrink-0 place-items-center rounded-xl bg-purple-500/15 text-purple-600 dark:text-purple-400">
-              <GraduationCap className="size-6" />
+        <Card className="h-full w-full min-w-0 flex flex-col justify-between rounded-2xl border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111C2D]">
+          <CardContent className="flex items-center gap-3 p-4 h-full min-w-0">
+            <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-purple-500/15 text-purple-600 dark:text-purple-400">
+              <GraduationCap className="size-5" />
             </div>
-            <div className="min-w-0">
-              <p className="text-xs font-bold uppercase tracking-wide text-slate-600 dark:text-slate-200">
+            <div className="min-w-0 flex-1">
+              <p className="text-[11px] font-bold uppercase tracking-wide text-slate-600 dark:text-slate-200 leading-snug break-words">
                 TỔNG LƯỢT THI
               </p>
-              <p className="text-2xl font-bold tabular-nums text-slate-900 dark:text-white">
+              <p className="mt-0.5 text-2xl font-bold tabular-nums text-slate-900 dark:text-white">
                 {stats.totalAttemptCount}
               </p>
-              <p className="text-xs text-slate-600 dark:text-slate-300">Đã nộp bài thành công</p>
+              <p className="text-xs leading-snug text-slate-600 dark:text-slate-300 break-words">Đã nộp bài thành công</p>
             </div>
           </CardContent>
         </Card>
       </div>
 
       {/* Main Switcher: Kết quả Đề thi vs Bài tập */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between border-b border-slate-200 dark:border-slate-800 pb-4">
-        <div className="inline-flex items-center gap-1.5 rounded-full bg-slate-200/80 dark:bg-[#111C2D] p-1.5 border border-slate-300/80 dark:border-slate-800 self-start">
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between border-b border-slate-200 dark:border-slate-800 pb-4">
+        <div className="inline-flex max-w-full overflow-x-auto no-scrollbar items-center gap-1.5 rounded-full bg-slate-200/80 dark:bg-[#111C2D] p-1.5 border border-slate-300/80 dark:border-slate-800 self-start">
           <button
             type="button"
             onClick={() => setActiveTab('exams')}
-            className={`inline-flex items-center gap-2 rounded-full px-5 py-2 text-xs font-semibold transition-all duration-200 cursor-pointer ${
+            className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold whitespace-nowrap shrink-0 transition-all duration-200 cursor-pointer ${
               activeTab === 'exams'
                 ? '!bg-blue-600 !text-white shadow-md shadow-blue-600/30 ring-1 ring-blue-400/40'
                 : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
-            <Trophy className="size-3.5" />
+            <Trophy className="size-3.5 shrink-0" />
             <span>Kết quả Đề thi ({examResults.length})</span>
           </button>
 
           <button
             type="button"
             onClick={() => setActiveTab('assignments')}
-            className={`inline-flex items-center gap-2 rounded-full px-5 py-2 text-xs font-semibold transition-all duration-200 cursor-pointer ${
+            className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold whitespace-nowrap shrink-0 transition-all duration-200 cursor-pointer ${
               activeTab === 'assignments'
                 ? '!bg-blue-600 !text-white shadow-md shadow-blue-600/30 ring-1 ring-blue-400/40'
                 : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
-            <FileCheck2 className="size-3.5" />
+            <FileCheck2 className="size-3.5 shrink-0" />
             <span>Bài tập về nhà ({assignmentResults.length})</span>
           </button>
         </div>
@@ -198,7 +198,7 @@ export function StudentResultsClient({
             <button
               type="button"
               onClick={() => setExamFilter('all')}
-              className={`rounded-md px-3 py-1 font-medium transition cursor-pointer ${
+              className={`rounded-md px-3 py-1 font-medium whitespace-nowrap shrink-0 transition cursor-pointer ${
                 examFilter === 'all'
                   ? 'bg-blue-600 text-white font-semibold'
                   : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
@@ -209,7 +209,7 @@ export function StudentResultsClient({
             <button
               type="button"
               onClick={() => setExamFilter('passed')}
-              className={`rounded-md px-3 py-1 font-medium transition cursor-pointer ${
+              className={`rounded-md px-3 py-1 font-medium whitespace-nowrap shrink-0 transition cursor-pointer ${
                 examFilter === 'passed'
                   ? 'bg-emerald-600 text-white font-semibold'
                   : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
@@ -220,7 +220,7 @@ export function StudentResultsClient({
             <button
               type="button"
               onClick={() => setExamFilter('failed')}
-              className={`rounded-md px-3 py-1 font-medium transition cursor-pointer ${
+              className={`rounded-md px-3 py-1 font-medium whitespace-nowrap shrink-0 transition cursor-pointer ${
                 examFilter === 'failed'
                   ? 'bg-rose-600 text-white font-semibold'
                   : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
@@ -231,7 +231,7 @@ export function StudentResultsClient({
             <button
               type="button"
               onClick={() => setExamFilter('pending')}
-              className={`rounded-md px-3 py-1 font-medium transition cursor-pointer ${
+              className={`rounded-md px-3 py-1 font-medium whitespace-nowrap shrink-0 transition cursor-pointer ${
                 examFilter === 'pending'
                   ? 'bg-amber-600 text-white font-semibold'
                   : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'

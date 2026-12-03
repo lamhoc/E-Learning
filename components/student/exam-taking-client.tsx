@@ -634,8 +634,8 @@ export function ExamTakingClient({
               onClick={handleReEnterFullscreen}
               className="w-full gap-2 rounded-2xl py-6 font-bold bg-[#154C99] hover:bg-[#0F3D8A] text-white cursor-pointer shadow-lg shadow-blue-900/30 text-sm sm:text-base"
             >
-              <Maximize2 className="size-5" />
-              <span>🖥️ Vào chế độ Toàn màn hình để tiếp tục làm bài</span>
+              <Maximize2 className="size-5 shrink-0" />
+              <span>Vào chế độ Toàn màn hình để tiếp tục làm bài</span>
             </Button>
           </div>
         </div>

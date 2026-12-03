@@ -2,7 +2,7 @@
 
 import React, { useMemo, useState } from 'react';
 import katex from 'katex';
-import { Check, Copy } from 'lucide-react';
+import { Check, Copy, FileText, Lightbulb, Target } from 'lucide-react';
 import {
   decodeHtmlEntities,
   cleanInternalConfigTags,
@@ -633,7 +633,8 @@ export const ChatMessageRenderer = React.memo(
                   className="my-2 p-3 rounded-xl bg-blue-50/40 dark:bg-[#131F33] border border-blue-200/60 dark:border-slate-800 text-sm leading-relaxed text-slate-800 dark:text-slate-200 shadow-2xs text-left"
                 >
                   <div className="font-semibold text-blue-700 dark:text-blue-400 mb-1 flex items-center gap-1.5 select-none text-xs text-left">
-                    <span>💡 Giải thích chi tiết:</span>
+                    <Lightbulb className="size-3.5 shrink-0 text-amber-500" />
+                    <span>Giải thích chi tiết:</span>
                   </div>
                   <div className="leading-relaxed text-left">
                     {renderInlineTokens(tokens)}
@@ -650,7 +651,8 @@ export const ChatMessageRenderer = React.memo(
                   className="my-2 p-3 rounded-xl bg-amber-50/50 dark:bg-amber-950/30 border border-amber-200/70 dark:border-amber-800/50 text-sm leading-relaxed text-slate-800 dark:text-slate-200 shadow-2xs text-left"
                 >
                   <div className="font-semibold text-amber-800 dark:text-amber-400 mb-1 flex items-center gap-1.5 select-none text-xs text-left">
-                    <span>📝 {block.label}:</span>
+                    <FileText className="size-3.5 shrink-0" />
+                    <span>{block.label}:</span>
                   </div>
                   <div className="leading-relaxed text-left">
                     {renderInlineTokens(tokens)}
@@ -667,7 +669,8 @@ export const ChatMessageRenderer = React.memo(
                   className="my-2 p-3 rounded-xl bg-purple-50/50 dark:bg-purple-950/30 border border-purple-200/70 dark:border-purple-800/50 text-sm leading-relaxed text-slate-800 dark:text-slate-200 shadow-2xs text-left"
                 >
                   <div className="font-semibold text-purple-800 dark:text-purple-400 mb-1 flex items-center gap-1.5 select-none text-xs text-left">
-                    <span>🎯 {block.label}:</span>
+                    <Target className="size-3.5 shrink-0" />
+                    <span>{block.label}:</span>
                   </div>
                   <div className="leading-relaxed text-left">
                     {renderInlineTokens(tokens)}

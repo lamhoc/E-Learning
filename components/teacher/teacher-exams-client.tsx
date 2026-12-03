@@ -15,12 +15,15 @@ import {
   Eye,
   EyeOff,
   FileCheck,
+  FileEdit,
   FileQuestion,
   HelpCircle,
   LoaderCircle,
+  PenLine,
   PenTool,
   PlusCircle,
   Search,
+  Send,
   Trash2,
   Users,
   Zap,
@@ -228,64 +231,64 @@ export function TeacherExamsClient({ exams }: Props) {
         </div>
       )}
 
-      {/* Metric Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4 w-full min-w-0 items-stretch">
+      {/* Metric Cards — tối ưu hiển thị trọn vẹn 100% chữ ở 1280x800 (Sidebar mở & thu gọn) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 xl:gap-4 w-full min-w-0 items-stretch">
         <Card className="h-full w-full min-w-0 flex flex-col justify-between rounded-2xl border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111C2D] shadow-xs">
-          <CardContent className="h-full flex items-center gap-4 p-4 sm:p-5 min-w-0">
-            <div className="grid size-11 sm:size-12 shrink-0 place-items-center rounded-xl bg-blue-500/15 text-blue-600 dark:text-blue-400">
-              <FileCheck className="size-5.5 sm:size-6" />
+          <CardContent className="h-full flex items-center gap-3 p-4 min-w-0">
+            <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-blue-500/15 text-blue-600 dark:text-blue-400">
+              <FileCheck className="size-5" />
             </div>
             <div className="min-w-0 flex-1">
-              <p className="text-xs font-bold uppercase tracking-wide text-slate-600 dark:text-slate-200 truncate">
+              <p className="text-[11px] font-bold uppercase tracking-wide text-slate-600 dark:text-slate-200 leading-snug break-words">
                 TỔNG ĐỀ THI
               </p>
-              <p className="text-2xl font-bold text-slate-900 dark:text-white">{stats.total}</p>
-              <p className="text-xs text-slate-600 dark:text-slate-300 truncate">Đã khởi tạo</p>
+              <p className="mt-0.5 text-2xl font-bold tabular-nums text-slate-900 dark:text-white">{stats.total}</p>
+              <p className="text-xs leading-snug text-slate-600 dark:text-slate-300 break-words">Đã khởi tạo</p>
             </div>
           </CardContent>
         </Card>
 
         <Card className="h-full w-full min-w-0 flex flex-col justify-between rounded-2xl border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111C2D] shadow-xs">
-          <CardContent className="h-full flex items-center gap-4 p-4 sm:p-5 min-w-0">
-            <div className="grid size-11 sm:size-12 shrink-0 place-items-center rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
-              <FileCheck className="size-5.5 sm:size-6" />
+          <CardContent className="h-full flex items-center gap-3 p-4 min-w-0">
+            <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+              <FileCheck className="size-5" />
             </div>
             <div className="min-w-0 flex-1">
-              <p className="text-xs font-bold uppercase tracking-wide text-slate-600 dark:text-slate-200 truncate">
+              <p className="text-[11px] font-bold uppercase tracking-wide text-slate-600 dark:text-slate-200 leading-snug break-words">
                 ĐÃ PHÁT HÀNH
               </p>
-              <p className="text-2xl font-bold text-slate-900 dark:text-white">{stats.published}</p>
-              <p className="text-xs text-slate-600 dark:text-slate-300 truncate">Đang mở cho thí sinh</p>
+              <p className="mt-0.5 text-2xl font-bold tabular-nums text-slate-900 dark:text-white">{stats.published}</p>
+              <p className="text-xs leading-snug text-slate-600 dark:text-slate-300 break-words">Đang mở cho thí sinh</p>
             </div>
           </CardContent>
         </Card>
 
         <Card className="h-full w-full min-w-0 flex flex-col justify-between rounded-2xl border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111C2D] shadow-xs">
-          <CardContent className="h-full flex items-center gap-4 p-4 sm:p-5 min-w-0">
-            <div className="grid size-11 sm:size-12 shrink-0 place-items-center rounded-xl bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400">
-              <FileQuestion className="size-5.5 sm:size-6" />
+          <CardContent className="h-full flex items-center gap-3 p-4 min-w-0">
+            <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400">
+              <FileQuestion className="size-5" />
             </div>
             <div className="min-w-0 flex-1">
-              <p className="text-xs font-bold uppercase tracking-wide text-slate-600 dark:text-slate-200 truncate">
+              <p className="text-[11px] font-bold uppercase tracking-wide text-slate-600 dark:text-slate-200 leading-snug break-words">
                 BẢN NHÁP
               </p>
-              <p className="text-2xl font-bold text-slate-900 dark:text-white">{stats.draft}</p>
-              <p className="text-xs text-slate-600 dark:text-slate-300 truncate">Chờ hoàn thiện cấu hình</p>
+              <p className="mt-0.5 text-2xl font-bold tabular-nums text-slate-900 dark:text-white">{stats.draft}</p>
+              <p className="text-xs leading-snug text-slate-600 dark:text-slate-300 break-words">Chờ hoàn thiện cấu hình</p>
             </div>
           </CardContent>
         </Card>
 
         <Card className="h-full w-full min-w-0 flex flex-col justify-between rounded-2xl border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111C2D] shadow-xs">
-          <CardContent className="h-full flex items-center gap-4 p-4 sm:p-5 min-w-0">
-            <div className="grid size-11 sm:size-12 shrink-0 place-items-center rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
-              <Clock className="size-5.5 sm:size-6" />
+          <CardContent className="h-full flex items-center gap-3 p-4 min-w-0">
+            <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+              <Clock className="size-5" />
             </div>
             <div className="min-w-0 flex-1">
-              <p className="text-xs font-bold uppercase tracking-wide text-slate-600 dark:text-slate-200 truncate">
+              <p className="text-[11px] font-bold uppercase tracking-wide text-slate-600 dark:text-slate-200 leading-snug break-words">
                 ĐÃ ĐÓNG / LƯU TRỮ
               </p>
-              <p className="text-2xl font-bold text-slate-900 dark:text-white">{stats.closed}</p>
-              <p className="text-xs text-slate-600 dark:text-slate-300 truncate">Hết hạn làm bài</p>
+              <p className="mt-0.5 text-2xl font-bold tabular-nums text-slate-900 dark:text-white">{stats.closed}</p>
+              <p className="text-xs leading-snug text-slate-600 dark:text-slate-300 break-words">Hết hạn làm bài</p>
             </div>
           </CardContent>
         </Card>
@@ -302,7 +305,7 @@ export function TeacherExamsClient({ exams }: Props) {
               setFilterStatus('all');
               router.replace('/teacher/exams?tab=all', { scroll: false });
             }}
-            className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold transition-all duration-200 ${
+            className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-all duration-200 ${
               filterStatus === 'all'
                 ? '!bg-blue-600 !text-white shadow-md shadow-blue-600/30 ring-1 ring-blue-400/40'
                 : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-300/50 dark:hover:bg-slate-800/60'
@@ -326,7 +329,7 @@ export function TeacherExamsClient({ exams }: Props) {
               setFilterStatus('published');
               router.replace('/teacher/exams?tab=published', { scroll: false });
             }}
-            className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold transition-all duration-200 ${
+            className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-all duration-200 ${
               filterStatus === 'published'
                 ? '!bg-blue-600 !text-white shadow-md shadow-blue-600/30 ring-1 ring-blue-400/40'
                 : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-300/50 dark:hover:bg-slate-800/60'
@@ -350,7 +353,7 @@ export function TeacherExamsClient({ exams }: Props) {
               setFilterStatus('draft');
               router.replace('/teacher/exams?tab=draft', { scroll: false });
             }}
-            className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold transition-all duration-200 ${
+            className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-all duration-200 ${
               filterStatus === 'draft'
                 ? '!bg-blue-600 !text-white shadow-md shadow-blue-600/30 ring-1 ring-blue-400/40'
                 : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-300/50 dark:hover:bg-slate-800/60'
@@ -374,7 +377,7 @@ export function TeacherExamsClient({ exams }: Props) {
               setFilterStatus('closed');
               router.replace('/teacher/exams?tab=closed', { scroll: false });
             }}
-            className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold transition-all duration-200 ${
+            className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-all duration-200 ${
               filterStatus === 'closed'
                 ? '!bg-blue-600 !text-white shadow-md shadow-blue-600/30 ring-1 ring-blue-400/40'
                 : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-300/50 dark:hover:bg-slate-800/60'
@@ -455,13 +458,14 @@ export function TeacherExamsClient({ exams }: Props) {
                       </Badge>
                     )}
                     {exam.autoGradeEssay ? (
-                      <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30 text-[10px] font-semibold gap-1">
-                        <Zap className="size-3" />
-                        <span>⚡ Tự chấm tự luận</span>
+                      <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30 text-[10px] font-semibold gap-1 whitespace-nowrap shrink-0">
+                        <Zap className="size-3.5 shrink-0" />
+                        <span>Tự chấm tự luận</span>
                       </Badge>
                     ) : (
-                      <Badge variant="outline" className="border-slate-300 dark:border-slate-700 text-slate-500 dark:text-slate-400 text-[10px]">
-                        <span>✍️ GV chấm tự luận</span>
+                      <Badge variant="outline" className="border-slate-300 dark:border-slate-700 text-slate-500 dark:text-slate-400 text-[10px] gap-1 whitespace-nowrap shrink-0">
+                        <PenLine className="size-3 shrink-0" />
+                        <span>GV chấm tự luận</span>
                       </Badge>
                     )}
                     {exam.showAnswersAfterSubmit !== false ? (
@@ -528,23 +532,27 @@ export function TeacherExamsClient({ exams }: Props) {
                     <div className="flex items-center gap-2">
                       <Link
                         href={`/teacher/exams/create?editId=${exam.id}`}
-                        className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-700 dark:text-amber-300 border border-amber-500/40 px-3 py-2 text-xs font-semibold transition"
+                        className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-700 dark:text-amber-300 border border-amber-500/40 px-3 py-2 text-xs font-semibold whitespace-nowrap transition"
                         title="Mở lại form chỉnh sửa cấu hình đề thi"
                       >
-                        <span>✏️ Chỉnh sửa bản nháp</span>
+                        <FileEdit className="size-3.5 shrink-0" />
+                        <span>Chỉnh sửa nháp</span>
                       </Link>
 
                       <Button
                         type="button"
                         disabled={publishingId === exam.id || deletingId === exam.id}
                         onClick={() => handleQuickPublish(exam)}
-                        className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white px-3 py-2 text-xs font-semibold shadow-xs transition"
+                        className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white px-3 py-2 text-xs font-semibold whitespace-nowrap shadow-xs transition"
                         title="Xuất bản ngay để học sinh có thể vào thi"
                       >
                         {publishingId === exam.id ? (
-                          <LoaderCircle className="size-3.5 animate-spin" />
+                          <LoaderCircle className="size-3.5 animate-spin shrink-0" />
                         ) : (
-                          <span>🚀 Xuất bản ngay</span>
+                          <>
+                            <Send className="size-3.5 shrink-0" />
+                            <span>Xuất bản ngay</span>
+                          </>
                         )}
                       </Button>
 

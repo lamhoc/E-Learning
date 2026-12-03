@@ -9,11 +9,14 @@ import {
   CheckCircle2,
   Cpu,
   FileQuestion,
+  FileText,
   LibraryBig,
+  Lightbulb,
   LoaderCircle,
   Pencil,
   RefreshCw,
   Sparkles,
+  Target,
   Trash2,
   Wand2,
 } from 'lucide-react';
@@ -899,7 +902,7 @@ export function AIGeneratorStandalone({ subjects, teacherName }: Props) {
                             {draft.model_answer && (
                               <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/40 p-3 text-xs">
                                 <p className="font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
-                                  <span>📝</span>
+                                  <FileText className="size-3.5 shrink-0" />
                                   <span>Đáp án mẫu / Lời giải gợi ý:</span>
                                 </p>
                                 <div className="mt-1.5 text-slate-700 dark:text-slate-300 leading-relaxed whitespace-pre-line">
@@ -911,7 +914,7 @@ export function AIGeneratorStandalone({ subjects, teacherName }: Props) {
                             {draft.grading_rubric && (
                               <div className="rounded-lg border border-purple-200 dark:border-purple-900/60 bg-purple-50/40 dark:bg-purple-950/20 p-3 text-xs">
                                 <p className="font-bold text-purple-900 dark:text-purple-200 flex items-center gap-1.5">
-                                  <span>🎯</span>
+                                  <Target className="size-3.5 shrink-0" />
                                   <span>Thang điểm & Tiêu chí chấm (Rubric):</span>
                                 </p>
                                 <div className="mt-1.5 text-purple-950 dark:text-purple-200 leading-relaxed whitespace-pre-line">
@@ -924,7 +927,10 @@ export function AIGeneratorStandalone({ subjects, teacherName }: Props) {
 
                         {draft.explanation && (
                           <div className="rounded-lg border border-blue-100 dark:border-blue-900/50 bg-blue-50/40 dark:bg-blue-950/20 p-2.5 text-xs text-blue-900 dark:text-blue-200 whitespace-pre-line">
-                            <span className="font-bold">💡 Giải thích chi tiết: </span>
+                            <span className="inline-flex items-center gap-1.5 font-bold">
+                              <Lightbulb className="size-3.5 shrink-0 text-amber-500" />
+                              <span>Giải thích chi tiết:</span>
+                            </span>
                             <MathText content={draft.explanation} className="mt-1 whitespace-pre-line" />
                           </div>
                         )}

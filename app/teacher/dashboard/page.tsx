@@ -278,7 +278,7 @@ async function TeacherDashboardDataContent() {
 
       {/* ── Metric cards (Bento Grid) ── */}
       <section aria-label="Chỉ số giảng dạy" className="grid gap-3 sm:gap-4 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 items-stretch w-full min-w-0">
-        <Link href="/teacher/classes" className="block h-full w-full text-left transition hover:opacity-95">
+        <Link href="/teacher/classes" className="flex h-full w-full min-w-0 text-left transition hover:opacity-95">
           <MetricCard
             label="Lớp đang phụ trách"
             value={data.classCount.toLocaleString('vi-VN')}
@@ -287,7 +287,7 @@ async function TeacherDashboardDataContent() {
             tone="green"
           />
         </Link>
-        <div className="h-full w-full">
+        <div className="flex h-full w-full min-w-0">
           <MetricCard
             label="Lượt ghi danh"
             value={data.enrollmentCount.toLocaleString('vi-VN')}
@@ -296,7 +296,7 @@ async function TeacherDashboardDataContent() {
             tone="orange"
           />
         </div>
-        <Link href="/teacher/questions" className="block h-full w-full text-left transition hover:opacity-95">
+        <Link href="/teacher/questions" className="flex h-full w-full min-w-0 text-left transition hover:opacity-95">
           <MetricCard
             label="Câu hỏi trong kho"
             value={data.questionCount.toLocaleString('vi-VN')}
@@ -305,7 +305,7 @@ async function TeacherDashboardDataContent() {
             tone="blue"
           />
         </Link>
-        <Link href="/teacher/exams" className="block h-full w-full text-left transition hover:opacity-95">
+        <Link href="/teacher/exams" className="flex h-full w-full min-w-0 text-left transition hover:opacity-95">
           <MetricCard
             label="Đề đã phát hành"
             value={data.publishedExamCount.toLocaleString('vi-VN')}
@@ -314,7 +314,7 @@ async function TeacherDashboardDataContent() {
             tone="yellow"
           />
         </Link>
-        <Link href="/teacher/grading" className="block h-full w-full text-left transition hover:opacity-95">
+        <Link href="/teacher/grading" className="flex h-full w-full min-w-0 text-left transition hover:opacity-95">
           <MetricCard
             label="Bài chờ chấm"
             value={data.pendingGradingCount.toLocaleString('vi-VN')}

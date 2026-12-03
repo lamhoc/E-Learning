@@ -124,10 +124,10 @@ export function GradingQueueClient({
   return (
     <div className="space-y-6">
       {/* ── Metric Summary Cards ── */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <Card className="border-amber-200/80 dark:border-amber-800/60 bg-amber-50/40 dark:bg-amber-950/30 shadow-xs">
-          <CardContent className="flex items-center justify-between p-5">
-            <div>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 items-stretch w-full min-w-0">
+        <Card className="h-full flex flex-col justify-between rounded-2xl border-amber-200/80 dark:border-amber-800/60 bg-amber-50/40 dark:bg-amber-950/30 shadow-xs">
+          <CardContent className="h-full flex items-center justify-between gap-3 p-5 min-w-0">
+            <div className="min-w-0 flex-1">
               <p className="text-xs font-semibold uppercase tracking-wider text-amber-800 dark:text-amber-400">
                 Chờ chấm tự luận
               </p>
@@ -140,15 +140,15 @@ export function GradingQueueClient({
                   : 'Cần giảng viên chấm và công bố điểm'}
               </p>
             </div>
-            <span className="grid size-12 place-items-center rounded-2xl bg-amber-100 dark:bg-amber-900/60 text-amber-800 dark:text-amber-200 shadow-xs">
-              <PenTool className="size-6" />
+            <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-amber-100 dark:bg-amber-900/60 text-amber-800 dark:text-amber-200 shadow-xs">
+              <PenTool className="size-5" />
             </span>
           </CardContent>
         </Card>
 
-        <Card className="border-emerald-200/80 dark:border-emerald-800/60 bg-emerald-50/40 dark:bg-emerald-950/30 shadow-xs">
-          <CardContent className="flex items-center justify-between p-5">
-            <div>
+        <Card className="h-full flex flex-col justify-between rounded-2xl border-emerald-200/80 dark:border-emerald-800/60 bg-emerald-50/40 dark:bg-emerald-950/30 shadow-xs">
+          <CardContent className="h-full flex items-center justify-between gap-3 p-5 min-w-0">
+            <div className="min-w-0 flex-1">
               <p className="text-xs font-semibold uppercase tracking-wider text-emerald-800 dark:text-emerald-400">
                 Đã hoàn tất chấm
               </p>
@@ -159,15 +159,15 @@ export function GradingQueueClient({
                 Đã công bố điểm cho thí sinh
               </p>
             </div>
-            <span className="grid size-12 place-items-center rounded-2xl bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-200 shadow-xs">
-              <CheckCircle2 className="size-6" />
+            <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-200 shadow-xs">
+              <CheckCircle2 className="size-5" />
             </span>
           </CardContent>
         </Card>
 
-        <Card className="border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111C2D] shadow-xs sm:col-span-2 lg:col-span-1">
-          <CardContent className="flex items-center justify-between p-5">
-            <div>
+        <Card className="h-full flex flex-col justify-between rounded-2xl border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111C2D] shadow-xs sm:col-span-2 lg:col-span-1">
+          <CardContent className="h-full flex items-center justify-between gap-3 p-5 min-w-0">
+            <div className="min-w-0 flex-1">
               <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                 Tổng bài nộp có tự luận
               </p>
@@ -178,8 +178,8 @@ export function GradingQueueClient({
                 Trên tất cả các đề do bạn phụ trách
               </p>
             </div>
-            <span className="grid size-12 place-items-center rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 shadow-xs">
-              <FileCheck className="size-6" />
+            <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 shadow-xs">
+              <FileCheck className="size-5" />
             </span>
           </CardContent>
         </Card>
@@ -196,7 +196,7 @@ export function GradingQueueClient({
             <TabsList className="inline-flex items-center gap-1.5 rounded-full bg-slate-200/80 dark:bg-[#111C2D] p-1.5 border border-slate-300/80 dark:border-slate-800 w-fit h-auto shrink-0">
               <TabsTrigger
                 value="pending"
-                className="group gap-2 text-xs font-semibold px-4 py-2 rounded-full cursor-pointer transition-all duration-200 text-slate-600 hover:text-slate-900 hover:bg-slate-300/50 dark:text-slate-400 dark:hover:text-white dark:hover:bg-slate-800/70 data-[selected]:!bg-blue-600 data-[selected]:!text-white data-[selected]:shadow-md data-[selected]:shadow-blue-600/30 data-[selected]:ring-1 data-[selected]:ring-blue-400/40 data-[state=active]:!bg-blue-600 data-[state=active]:!text-white data-[state=active]:shadow-md data-[state=active]:shadow-blue-600/30 data-[state=active]:ring-1 data-[state=active]:ring-blue-400/40 aria-selected:!bg-blue-600 aria-selected:!text-white"
+                className="group gap-2 text-xs font-semibold whitespace-nowrap shrink-0 px-4 py-2 rounded-full cursor-pointer transition-all duration-200 text-slate-600 hover:text-slate-900 hover:bg-slate-300/50 dark:text-slate-400 dark:hover:text-white dark:hover:bg-slate-800/70 data-[selected]:!bg-blue-600 data-[selected]:!text-white data-[selected]:shadow-md data-[selected]:shadow-blue-600/30 data-[selected]:ring-1 data-[selected]:ring-blue-400/40 data-[state=active]:!bg-blue-600 data-[state=active]:!text-white data-[state=active]:shadow-md data-[state=active]:shadow-blue-600/30 data-[state=active]:ring-1 data-[state=active]:ring-blue-400/40 aria-selected:!bg-blue-600 aria-selected:!text-white"
               >
                 <PenTool className="size-3.5 text-slate-500 dark:text-slate-400 group-data-[selected]:text-white group-data-[state=active]:text-white group-aria-selected:text-white" />
                 <span>Chờ chấm điểm</span>
@@ -208,7 +208,7 @@ export function GradingQueueClient({
               </TabsTrigger>
               <TabsTrigger
                 value="completed"
-                className="group gap-2 text-xs font-semibold px-4 py-2 rounded-full cursor-pointer transition-all duration-200 text-slate-600 hover:text-slate-900 hover:bg-slate-300/50 dark:text-slate-400 dark:hover:text-white dark:hover:bg-slate-800/70 data-[selected]:!bg-blue-600 data-[selected]:!text-white data-[selected]:shadow-md data-[selected]:shadow-blue-600/30 data-[selected]:ring-1 data-[selected]:ring-blue-400/40 data-[state=active]:!bg-blue-600 data-[state=active]:!text-white data-[state=active]:shadow-md data-[state=active]:shadow-blue-600/30 data-[state=active]:ring-1 data-[state=active]:ring-blue-400/40 aria-selected:!bg-blue-600 aria-selected:!text-white"
+                className="group gap-2 text-xs font-semibold whitespace-nowrap shrink-0 px-4 py-2 rounded-full cursor-pointer transition-all duration-200 text-slate-600 hover:text-slate-900 hover:bg-slate-300/50 dark:text-slate-400 dark:hover:text-white dark:hover:bg-slate-800/70 data-[selected]:!bg-blue-600 data-[selected]:!text-white data-[selected]:shadow-md data-[selected]:shadow-blue-600/30 data-[selected]:ring-1 data-[selected]:ring-blue-400/40 data-[state=active]:!bg-blue-600 data-[state=active]:!text-white data-[state=active]:shadow-md data-[state=active]:shadow-blue-600/30 data-[state=active]:ring-1 data-[state=active]:ring-blue-400/40 aria-selected:!bg-blue-600 aria-selected:!text-white"
               >
                 <CheckCircle2 className="size-3.5 text-slate-500 dark:text-slate-400 group-data-[selected]:text-white group-data-[state=active]:text-white group-aria-selected:text-white" />
                 <span>Đã chấm xong</span>

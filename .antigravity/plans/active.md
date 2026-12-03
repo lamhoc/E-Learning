@@ -1118,3 +1118,19 @@
   - [x] **Mục tiêu 5 (Kiểm chứng tổng thể, Smoke Test & Local Commit)**:
     + Chạy `npx tsc --noEmit` (0 lỗi), kiểm toán Server/Client 214 file (0 lỗi), `npm run build` thành công 100% (0 lỗi, 32/32 static + toàn bộ dynamic routes), chạy 6/6 smoke test lõi + 19/19 HTTP production smoke test (0 lỗi 500 / 0 lỗi 404 asset).
     + Tạo Local Commit an toàn (TUYỆT ĐỐI không `git push`) và ghi nhận commit hash rút gọn cạnh tiêu đề Phase 93.
+
+- [x] **Phase 94 (Commit 8afa230)**: Sửa triệt để 4 lỗi hiển thị báo cáo QA & tổng rà soát chuẩn hóa ký tự/LaTeX thô, lặp icon (SVG + Emoji), căn lề, độ cao thẻ và vỡ dòng nút bấm toàn hệ thống (`1280x800`, Desktop & Mobile):
+  - [x] **Mục tiêu 1 (Sửa 4 lỗi cụ thể đã báo cáo)**:
+    + **Lỗi 1 (`/student/ai-tutor`, `/teacher/ai-tutor`)**: Render mô tả thẻ gợi ý (Prompt Suggestions) trong `components/chat/ai-tutor-workspace.tsx` bằng `<MathText />` để `$2x^2 - 5x + 2 = 0$` hiển thị thành công thức KaTeX sắc nét, không lộ chuỗi `$...$` hay Markdown thô.
+    + **Lỗi 2 (`/teacher/exams`)**: Xóa emoji `⚡` trùng trên badge `Tự chấm tự luận` (chỉ giữ 1 icon `<Zap className="size-3.5 shrink-0" />` + `whitespace-nowrap`); tối ưu 4 thẻ thống kê (`grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 items-stretch gap-3 xl:gap-4`, `p-4`, icon `size-10 shrink-0`, `min-w-0 flex-1`, bỏ `truncate` trên tiêu đề & mô tả phụ) để hiển thị trọn vẹn 100% chữ ở `1280x800`.
+    + **Lỗi 3 (`/admin/student-management` & đồng bộ `/admin/teacher-access`)**: Gắn `whitespace-nowrap shrink-0` cho toàn bộ nút lọc trạng thái (`Tất cả`, `Hoạt động`, `Bị khóa`), bố cục thanh công cụ đầu bảng `flex-col lg:flex-row lg:items-center lg:justify-between gap-3` + `flex-wrap` + ô tìm kiếm `w-full sm:w-56 xl:w-64 h-10` và căn giữa dọc cột hành động (`align-middle whitespace-nowrap`).
+    + **Lỗi 4 (`/student/dashboard`)**: Chuẩn hóa đồng nhất 100% lớp viền & độ cao 5 thẻ *Khu vực học tập* (`border-slate-200/90 dark:border-slate-800/80 bg-white dark:bg-[#111C2D]`, `<Link className="flex h-full w-full min-w-0">`, `flex-1 h-full flex flex-col justify-between p-4 xl:p-5`, icon `size-10 mb-3.5 shrink-0`, tiêu đề `min-h-[2.75rem]`, chân thẻ `mt-auto pt-3`).
+  - [x] **Mục tiêu 2 (Quét toàn web tìm & sửa 100% lỗi lặp icon SVG+Emoji & ký tự/LaTeX thô)**:
+    + Xóa sạch 100% trường hợp lặp icon SVG + Emoji trên toàn bộ 3 phân hệ (`app/student/exams/page.tsx`, `app/student/exams/[examId]/page.tsx`, `components/teacher/teacher-exams-client.tsx`, `components/teacher/exam-draft-actions.tsx`, `components/student/exam-taking-client.tsx`, `components/student/exam-tutor-drawer.tsx`, `components/student/exam-answer-review-modal.tsx`, `components/chat/ai-tutor-workspace.tsx`, `components/chat/ChatMessageRenderer.tsx`, `components/teacher/upload-document-modal.tsx`, `components/teacher/ai-generator-modal.tsx`, `components/teacher/ai-generator-standalone.tsx`, `app/teacher/grading/page.tsx`).
+    + Quét lại: **0 lỗi lặp icon (`DUP_ICON`)**, **0 lỗi `KPI_TRUNCATE`**, **0 lỗi `LINK_BLOCK_HFULL`**, **0 lỗi `RAW_MD`** trên toàn bộ mã nguồn.
+  - [x] **Mục tiêu 3 (Chuẩn hóa căn lề, độ cao thẻ & chống vỡ dòng nút/badge/tab toàn hệ thống)**:
+    + Đồng bộ `flex h-full w-full min-w-0` + `items-stretch` trên `/student/dashboard`, `/teacher/dashboard`, `/student/results`, `/teacher/exams/[examId]` (`exam-analytics-client.tsx`), `/teacher/grading` (`grading-queue-client.tsx`).
+    + Gắn `whitespace-nowrap shrink-0` cho toàn bộ nút lọc trạng thái, Tab chuyển đổi và nút hành động trên các trang quản trị/giảng viên/sinh viên.
+  - [x] **Mục tiêu 4 (Kiểm chứng `tsc`, `build`, KaTeX & Local Commit)**:
+    + Kiểm chứng `test-phase94-katex.ts` PASS (render `$2x^2 - 5x + 2 = 0$` sang KaTeX HTML sạch 0 delimiter thô), kiểm toán Server/Client 214 file 0 lỗi, `npx tsc --noEmit` 0 lỗi và `npm run build` 0 lỗi.
+    + Tạo Local Commit an toàn (TUYỆT ĐỐI không `git push`) và ghi nhận commit hash rút gọn cạnh tiêu đề Phase 94.

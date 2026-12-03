@@ -276,19 +276,19 @@ export function TeacherAccessClient({
         <TabsContent value="accounts" className="outline-none">
           <Card className="border-slate-200 dark:border-slate-800 shadow-xs bg-white dark:bg-[#111C2D]">
             <CardHeader className="border-b border-slate-100 dark:border-slate-800/80 pb-4">
-              <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-                <div>
+              <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                <div className="min-w-0">
                   <CardTitle className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                    <GraduationCap className="size-5 text-[#154C99] dark:text-[#3B82F6]" />
-                    Danh sách Tài khoản Giảng viên
+                    <GraduationCap className="size-5 shrink-0 text-[#154C99] dark:text-[#3B82F6]" />
+                    <span>Danh sách Tài khoản Giảng viên</span>
                   </CardTitle>
                   <CardDescription className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
                     Xem toàn bộ tài khoản giảng viên, môn phụ trách và quản lý quyền truy cập.
                   </CardDescription>
                 </div>
 
-                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-                  <div className="flex h-10 items-center rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 p-1">
+                <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                  <div className="inline-flex h-10 items-center rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 p-1 shrink-0">
                     {(
                       [
                         { key: 'all', label: `Tất cả (${totalCount})`, active: '!bg-blue-600 shadow-blue-600/30' },
@@ -300,7 +300,7 @@ export function TeacherAccessClient({
                         key={item.key}
                         type="button"
                         onClick={() => setStatusFilter(item.key)}
-                        className={`h-full flex-1 whitespace-nowrap rounded-md px-3 text-xs font-semibold transition ${
+                        className={`h-full whitespace-nowrap shrink-0 rounded-md px-3 text-xs font-semibold transition cursor-pointer ${
                           statusFilter === item.key
                             ? `${item.active} !text-white shadow-md`
                             : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
@@ -311,7 +311,7 @@ export function TeacherAccessClient({
                     ))}
                   </div>
 
-                  <div className="relative min-w-64">
+                  <div className="relative w-full sm:w-56 xl:w-64 shrink-0">
                     <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-slate-400 dark:text-slate-500 pointer-events-none" />
                     <Input
                       type="search"
@@ -433,17 +433,17 @@ export function TeacherAccessClient({
                               )}
                             </TableCell>
 
-                            <TableCell className="pr-5">
-                              <div className="flex items-center justify-end gap-2">
+                            <TableCell className="pr-5 align-middle whitespace-nowrap">
+                              <div className="flex items-center justify-end gap-2 whitespace-nowrap">
                                 <Button
                                   type="button"
                                   size="sm"
                                   variant="outline"
                                   onClick={() => handleGoToAssign(teacher.id)}
-                                  className="h-8 gap-1.5 border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300 bg-white dark:bg-blue-950/40 hover:bg-blue-50 dark:hover:bg-blue-900/60 text-xs cursor-pointer font-medium"
+                                  className="h-8 gap-1.5 whitespace-nowrap shrink-0 border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300 bg-white dark:bg-blue-950/40 hover:bg-blue-50 dark:hover:bg-blue-900/60 text-xs cursor-pointer font-medium"
                                   title="Phân công môn học cho giảng viên này"
                                 >
-                                  <BookOpen className="size-3.5" />
+                                  <BookOpen className="size-3.5 shrink-0" />
                                   Phân môn
                                 </Button>
                                 {teacher.isBlocked ? (
@@ -453,13 +453,13 @@ export function TeacherAccessClient({
                                     variant="outline"
                                     disabled={isPending}
                                     onClick={() => handleToggleStatus(teacher)}
-                                    className="h-8 gap-1.5 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 bg-white dark:bg-emerald-950/40 hover:bg-emerald-50 dark:hover:bg-emerald-900/60 text-xs cursor-pointer font-medium"
+                                    className="h-8 gap-1.5 whitespace-nowrap shrink-0 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 bg-white dark:bg-emerald-950/40 hover:bg-emerald-50 dark:hover:bg-emerald-900/60 text-xs cursor-pointer font-medium"
                                     title="Mở khóa tài khoản giảng viên này"
                                   >
                                     {isRowPending ? (
-                                      <Loader2 className="size-3.5 animate-spin" />
+                                      <Loader2 className="size-3.5 animate-spin shrink-0" />
                                     ) : (
-                                      <Unlock className="size-3.5 text-emerald-600 dark:text-emerald-400" />
+                                      <Unlock className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
                                     )}
                                     Mở khóa
                                   </Button>

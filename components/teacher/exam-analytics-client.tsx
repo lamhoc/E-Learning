@@ -173,26 +173,26 @@ export function ExamAnalyticsClient({
   return (
     <div className="space-y-6">
       {/* ── 4 Quick Metric Summary Cards ── */}
-      <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-4">
-        <Card className="border-slate-200 dark:border-slate-800 shadow-xs bg-white dark:bg-[#111C2D]">
-          <CardContent className="p-4 sm:p-5 flex items-center justify-between">
-            <div>
-              <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4 items-stretch w-full min-w-0">
+        <Card className="h-full flex flex-col justify-between rounded-2xl border-slate-200 dark:border-slate-800 shadow-xs bg-white dark:bg-[#111C2D]">
+          <CardContent className="h-full p-4 flex items-center justify-between gap-3 min-w-0">
+            <div className="min-w-0 flex-1">
+              <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider leading-snug">
                 Bài thi đã nộp
               </p>
               <p className="mt-1 text-2xl font-bold text-slate-900 dark:text-white tabular-nums">{metrics.totalGraded}</p>
               <p className="mt-0.5 text-[11px] text-slate-400 dark:text-slate-500">lượt làm bài</p>
             </div>
-            <div className="grid size-11 place-items-center rounded-xl bg-blue-50 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300">
+            <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-blue-50 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300">
               <Users className="size-5" />
             </div>
           </CardContent>
         </Card>
 
-        <Card className="border-slate-200 dark:border-slate-800 shadow-xs bg-white dark:bg-[#111C2D]">
-          <CardContent className="p-4 sm:p-5 flex items-center justify-between">
-            <div>
-              <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+        <Card className="h-full flex flex-col justify-between rounded-2xl border-slate-200 dark:border-slate-800 shadow-xs bg-white dark:bg-[#111C2D]">
+          <CardContent className="h-full p-4 flex items-center justify-between gap-3 min-w-0">
+            <div className="min-w-0 flex-1">
+              <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider leading-snug">
                 Điểm trung bình (Mean)
               </p>
               <p className="mt-1 text-2xl font-bold text-[#154C99] dark:text-[#60A5FA] tabular-nums">
@@ -202,16 +202,16 @@ export function ExamAnalyticsClient({
                 Trung vị: <strong className="text-slate-700 dark:text-slate-300">{metrics.medianScore.toFixed(2)}</strong>
               </p>
             </div>
-            <div className="grid size-11 place-items-center rounded-xl bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
+            <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
               <TrendingUp className="size-5" />
             </div>
           </CardContent>
         </Card>
 
-        <Card className="border-slate-200 dark:border-slate-800 shadow-xs bg-white dark:bg-[#111C2D]">
-          <CardContent className="p-4 sm:p-5 flex items-center justify-between">
-            <div>
-              <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+        <Card className="h-full flex flex-col justify-between rounded-2xl border-slate-200 dark:border-slate-800 shadow-xs bg-white dark:bg-[#111C2D]">
+          <CardContent className="h-full p-4 flex items-center justify-between gap-3 min-w-0">
+            <div className="min-w-0 flex-1">
+              <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider leading-snug">
                 Tỉ lệ đạt (≥ 5.0)
               </p>
               <p className="mt-1 text-2xl font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">{metrics.passRate}%</p>
@@ -219,16 +219,16 @@ export function ExamAnalyticsClient({
                 {metrics.passedCount}/{metrics.totalGraded} thí sinh
               </p>
             </div>
-            <div className="grid size-11 place-items-center rounded-xl bg-emerald-100/70 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-200">
+            <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-emerald-100/70 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-200">
               <CheckCircle2 className="size-5" />
             </div>
           </CardContent>
         </Card>
 
-        <Card className="border-slate-200 dark:border-slate-800 shadow-xs bg-white dark:bg-[#111C2D]">
-          <CardContent className="p-4 sm:p-5 flex items-center justify-between">
-            <div>
-              <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+        <Card className="h-full flex flex-col justify-between rounded-2xl border-slate-200 dark:border-slate-800 shadow-xs bg-white dark:bg-[#111C2D]">
+          <CardContent className="h-full p-4 flex items-center justify-between gap-3 min-w-0">
+            <div className="min-w-0 flex-1">
+              <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider leading-snug">
                 Điểm cao nhất (Max)
               </p>
               <p className="mt-1 text-2xl font-bold text-amber-700 dark:text-amber-400 tabular-nums">
@@ -238,7 +238,7 @@ export function ExamAnalyticsClient({
                 Thấp nhất: {metrics.lowestScore.toFixed(2)}
               </p>
             </div>
-            <div className="grid size-11 place-items-center rounded-xl bg-amber-50 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+            <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-amber-50 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
               <GraduationCap className="size-5" />
             </div>
           </CardContent>
@@ -247,48 +247,50 @@ export function ExamAnalyticsClient({
 
       {/* ── Tabs Navigation & Action Toolbar ── */}
       <Tabs defaultValue="chart" className="space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-          <TabsList className="inline-flex items-center gap-1.5 rounded-full bg-slate-200/80 dark:bg-[#111C2D] p-1.5 border border-slate-300/80 dark:border-slate-800 w-fit h-auto">
-            <TabsTrigger
-              value="chart"
-              className="group gap-1.5 text-xs font-semibold px-4 py-2 rounded-full cursor-pointer transition-all duration-200 text-slate-600 hover:text-slate-900 hover:bg-slate-300/50 dark:text-slate-400 dark:hover:text-white dark:hover:bg-slate-800/70 data-[selected]:!bg-blue-600 data-[selected]:!text-white data-[selected]:shadow-md data-[selected]:shadow-blue-600/30 data-[state=active]:!bg-blue-600 data-[state=active]:!text-white data-[state=active]:shadow-md data-[state=active]:shadow-blue-600/30 aria-selected:!bg-blue-600 aria-selected:!text-white"
-            >
-              <BarChart3 className="size-3.5 group-data-[selected]:text-white group-data-[state=active]:text-white group-aria-selected:text-white" />
-              <span>Phổ điểm Histogram</span>
-            </TabsTrigger>
-            <TabsTrigger
-              value="item-analysis"
-              className="group gap-1.5 text-xs font-semibold px-4 py-2 rounded-full cursor-pointer transition-all duration-200 text-slate-600 hover:text-slate-900 hover:bg-slate-300/50 dark:text-slate-400 dark:hover:text-white dark:hover:bg-slate-800/70 data-[selected]:!bg-blue-600 data-[selected]:!text-white data-[selected]:shadow-md data-[selected]:shadow-blue-600/30 data-[state=active]:!bg-blue-600 data-[state=active]:!text-white data-[state=active]:shadow-md data-[state=active]:shadow-blue-600/30 aria-selected:!bg-blue-600 aria-selected:!text-white"
-            >
-              <Sparkles className="size-3.5 group-data-[selected]:text-white group-data-[state=active]:text-white group-aria-selected:text-white" />
-              <span>Phân tích Câu hỏi (Item Analysis)</span>
-              {itemAnalysis.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 w-full min-w-0">
+          <div className="max-w-full overflow-x-auto no-scrollbar pb-1">
+            <TabsList className="inline-flex items-center gap-1.5 rounded-full bg-slate-200/80 dark:bg-[#111C2D] p-1.5 border border-slate-300/80 dark:border-slate-800 w-fit h-auto shrink-0">
+              <TabsTrigger
+                value="chart"
+                className="group gap-1.5 text-xs font-semibold whitespace-nowrap shrink-0 px-4 py-2 rounded-full cursor-pointer transition-all duration-200 text-slate-600 hover:text-slate-900 hover:bg-slate-300/50 dark:text-slate-400 dark:hover:text-white dark:hover:bg-slate-800/70 data-[selected]:!bg-blue-600 data-[selected]:!text-white data-[selected]:shadow-md data-[selected]:shadow-blue-600/30 data-[state=active]:!bg-blue-600 data-[state=active]:!text-white data-[state=active]:shadow-md data-[state=active]:shadow-blue-600/30 aria-selected:!bg-blue-600 aria-selected:!text-white"
+              >
+                <BarChart3 className="size-3.5 shrink-0 group-data-[selected]:text-white group-data-[state=active]:text-white group-aria-selected:text-white" />
+                <span>Phổ điểm Histogram</span>
+              </TabsTrigger>
+              <TabsTrigger
+                value="item-analysis"
+                className="group gap-1.5 text-xs font-semibold whitespace-nowrap shrink-0 px-4 py-2 rounded-full cursor-pointer transition-all duration-200 text-slate-600 hover:text-slate-900 hover:bg-slate-300/50 dark:text-slate-400 dark:hover:text-white dark:hover:bg-slate-800/70 data-[selected]:!bg-blue-600 data-[selected]:!text-white data-[selected]:shadow-md data-[selected]:shadow-blue-600/30 data-[state=active]:!bg-blue-600 data-[state=active]:!text-white data-[state=active]:shadow-md data-[state=active]:shadow-blue-600/30 aria-selected:!bg-blue-600 aria-selected:!text-white"
+              >
+                <Sparkles className="size-3.5 shrink-0 group-data-[selected]:text-white group-data-[state=active]:text-white group-aria-selected:text-white" />
+                <span>Phân tích Câu hỏi (Item Analysis)</span>
+                {itemAnalysis.length > 0 && (
+                  <span className="grid size-5 place-items-center rounded-full bg-slate-300 dark:bg-slate-700/80 text-slate-700 dark:text-slate-300 text-[10px] font-bold group-data-[selected]:bg-white group-data-[selected]:text-blue-700 group-data-[state=active]:bg-white group-data-[state=active]:text-blue-700 group-aria-selected:bg-white group-aria-selected:text-blue-700 shadow-xs transition-colors">
+                    {itemAnalysis.length}
+                  </span>
+                )}
+              </TabsTrigger>
+              <TabsTrigger
+                value="table"
+                className="group gap-1.5 text-xs font-semibold whitespace-nowrap shrink-0 px-4 py-2 rounded-full cursor-pointer transition-all duration-200 text-slate-600 hover:text-slate-900 hover:bg-slate-300/50 dark:text-slate-400 dark:hover:text-white dark:hover:bg-slate-800/70 data-[selected]:!bg-blue-600 data-[selected]:!text-white data-[selected]:shadow-md data-[selected]:shadow-blue-600/30 data-[state=active]:!bg-blue-600 data-[state=active]:!text-white data-[state=active]:shadow-md data-[state=active]:shadow-blue-600/30 aria-selected:!bg-blue-600 aria-selected:!text-white"
+              >
+                <TableIcon className="size-3.5 shrink-0 group-data-[selected]:text-white group-data-[state=active]:text-white group-aria-selected:text-white" />
+                <span>Bảng điểm Thí sinh</span>
                 <span className="grid size-5 place-items-center rounded-full bg-slate-300 dark:bg-slate-700/80 text-slate-700 dark:text-slate-300 text-[10px] font-bold group-data-[selected]:bg-white group-data-[selected]:text-blue-700 group-data-[state=active]:bg-white group-data-[state=active]:text-blue-700 group-aria-selected:bg-white group-aria-selected:text-blue-700 shadow-xs transition-colors">
-                  {itemAnalysis.length}
+                  {studentResults.length}
                 </span>
-              )}
-            </TabsTrigger>
-            <TabsTrigger
-              value="table"
-              className="group gap-1.5 text-xs font-semibold px-4 py-2 rounded-full cursor-pointer transition-all duration-200 text-slate-600 hover:text-slate-900 hover:bg-slate-300/50 dark:text-slate-400 dark:hover:text-white dark:hover:bg-slate-800/70 data-[selected]:!bg-blue-600 data-[selected]:!text-white data-[selected]:shadow-md data-[selected]:shadow-blue-600/30 data-[state=active]:!bg-blue-600 data-[state=active]:!text-white data-[state=active]:shadow-md data-[state=active]:shadow-blue-600/30 aria-selected:!bg-blue-600 aria-selected:!text-white"
-            >
-              <TableIcon className="size-3.5 group-data-[selected]:text-white group-data-[state=active]:text-white group-aria-selected:text-white" />
-              <span>Bảng điểm Thí sinh</span>
-              <span className="grid size-5 place-items-center rounded-full bg-slate-300 dark:bg-slate-700/80 text-slate-700 dark:text-slate-300 text-[10px] font-bold group-data-[selected]:bg-white group-data-[selected]:text-blue-700 group-data-[state=active]:bg-white group-data-[state=active]:text-blue-700 group-aria-selected:bg-white group-aria-selected:text-blue-700 shadow-xs transition-colors">
-                {studentResults.length}
-              </span>
-            </TabsTrigger>
-          </TabsList>
+              </TabsTrigger>
+            </TabsList>
+          </div>
 
           {/* Action Export Buttons */}
-          <div className="flex items-center gap-2 self-start sm:self-auto">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <Button
               type="button"
               size="sm"
               onClick={handleExportExcel}
-              className="gap-1.5 bg-[#0D652D] hover:bg-[#0B5324] text-white font-medium text-xs shadow-xs"
+              className="gap-1.5 whitespace-nowrap shrink-0 bg-[#0D652D] hover:bg-[#0B5324] text-white font-medium text-xs shadow-xs"
             >
-              <FileSpreadsheet className="size-4" />
+              <FileSpreadsheet className="size-4 shrink-0" />
               <span>Xuất Bảng Điểm Excel (.xlsx)</span>
             </Button>
             <Button

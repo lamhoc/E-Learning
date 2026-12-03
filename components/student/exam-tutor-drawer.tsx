@@ -578,18 +578,18 @@ export function ExamTutorDrawer({
                         <button
                           type="button"
                           onClick={() => setQuestionFilter('incorrect')}
-                          className={`px-2 py-0.5 rounded-md font-semibold text-[10px] transition cursor-pointer ${
+                          className={`px-2 py-0.5 rounded-md font-semibold text-[10px] whitespace-nowrap shrink-0 transition cursor-pointer ${
                             questionFilter === 'incorrect'
                               ? 'bg-rose-600 text-white'
                               : 'bg-white dark:bg-slate-800 text-rose-700 dark:text-rose-300 border border-rose-300 dark:border-rose-800'
                           }`}
                         >
-                          ❌ Câu sai ({incorrectQuestions.length})
+                          Câu sai ({incorrectQuestions.length})
                         </button>
                         <button
                           type="button"
                           onClick={() => setQuestionFilter('all')}
-                          className={`px-2 py-0.5 rounded-md text-[10px] transition cursor-pointer ${
+                          className={`px-2 py-0.5 rounded-md text-[10px] whitespace-nowrap shrink-0 transition cursor-pointer ${
                             questionFilter === 'all'
                               ? 'bg-blue-600 text-white font-semibold'
                               : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300'
@@ -626,8 +626,8 @@ export function ExamTutorDrawer({
                           disabled={isSending}
                           className="w-full inline-flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-xl bg-gradient-to-r from-rose-600 to-amber-600 hover:from-rose-700 hover:to-amber-700 text-white font-bold text-xs shadow-xs transition cursor-pointer disabled:opacity-50"
                         >
-                          <Sparkles className="size-3.5" />
-                          <span>🔥 Chữa toàn bộ {incorrectQuestions.length} câu làm sai</span>
+                          <Sparkles className="size-3.5 shrink-0" />
+                          <span>Chữa toàn bộ {incorrectQuestions.length} câu làm sai</span>
                         </button>
                       </div>
                     )}
@@ -724,8 +724,8 @@ export function ExamTutorDrawer({
                             onClick={() => handleAskSpecificQuestion(selectedQuestion)}
                             className="h-6 text-[11px] font-bold gap-1 bg-violet-600 hover:bg-violet-700 text-white cursor-pointer"
                           >
-                            <Sparkles className="size-3" />
-                            <span>⚡ Hỏi AI câu này ngay</span>
+                            <Sparkles className="size-3 shrink-0" />
+                            <span>Hỏi AI câu này ngay</span>
                           </Button>
                         </div>
                       </div>
