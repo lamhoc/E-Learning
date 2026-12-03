@@ -32,7 +32,12 @@ export async function GET(
   }
 
   const { path: rawSegments } = await context.params;
-  const decodedSegments = rawSegments.map((s) => decodeURIComponent(s));
+  let decodedSegments: string[];
+  try {
+    decodedSegments = rawSegments.map((s) => decodeURIComponent(s));
+  } catch {
+    return NextResponse.json({ error: 'Đường dẫn tệp không hợp lệ.' }, { status: 400 });
+  }
   const absolutePath = getUploadedFileAbsolutePath(decodedSegments);
 
   if (!absolutePath) {

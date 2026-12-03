@@ -217,7 +217,7 @@ export function UploadDocumentModal({
   // Batch save to database
   const handleSaveAll = async () => {
     const approved = parsedQuestions.filter((q) => selectedIds.has(q.tempId));
-    if (approved.length === 0) return;
+    if (approved.length === 0 || isSaving) return;
 
     setIsSaving(true);
     setUploadError(null);
@@ -237,22 +237,29 @@ export function UploadDocumentModal({
       grading_rubric: q.grading_rubric,
     }));
 
-    const res = await saveAIQuestionsBatchAction(selectedSubjectId, draftsToSave);
-    setIsSaving(false);
+    try {
+      const res = await saveAIQuestionsBatchAction(selectedSubjectId, draftsToSave);
 
-    if (res.status === 'error') {
-      setUploadError(res.message);
-    } else {
-      setSaveSuccessMsg(res.message);
-      setTimeout(() => {
-        onSuccess();
-        onClose();
-        // Reset
-        setStep('upload');
-        setSaveSuccessMsg(null);
-        setParsedQuestions([]);
-        setSelectedFile(null);
-      }, 1200);
+      if (res.status === 'error') {
+        setUploadError(res.message);
+      } else {
+        setSaveSuccessMsg(res.message);
+        setTimeout(() => {
+          onSuccess();
+          onClose();
+          // Reset
+          setStep('upload');
+          setSaveSuccessMsg(null);
+          setParsedQuestions([]);
+          setSelectedFile(null);
+        }, 1200);
+      }
+    } catch (err) {
+      setUploadError(
+        err instanceof Error ? err.message : 'Lỗi kết nối khi lưu câu hỏi từ tệp. Vui lòng thử lại.',
+      );
+    } finally {
+      setIsSaving(false);
     }
   };
 

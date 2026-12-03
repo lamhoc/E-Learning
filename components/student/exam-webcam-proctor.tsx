@@ -29,14 +29,24 @@ export function ExamWebcamProctor({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const onCameraViolationRef = useRef(onCameraViolation);
 
   const [hasPermission, setHasPermission] = useState<boolean | null>(null);
   const [isMinimized, setIsMinimized] = useState(false);
   const [proctorStatus, setProctorStatus] = useState<'normal' | 'blocked' | 'inactive' | 'loading'>('loading');
+  const proctorStatusRef = useRef(proctorStatus);
   const [statusMessage, setStatusMessage] = useState('Đang khởi tạo camera...');
   const [lastCheckTime, setLastCheckTime] = useState<string>('');
 
-  // 1. Khởi động Webcam
+  useEffect(() => {
+    onCameraViolationRef.current = onCameraViolation;
+  }, [onCameraViolation]);
+
+  useEffect(() => {
+    proctorStatusRef.current = proctorStatus;
+  }, [proctorStatus]);
+
+  // 1. Khởi động Webcam (chỉ phụ thuộc `enabled` để không khởi tạo lại mỗi giây theo đồng hồ đếm ngược)
   const startCamera = useCallback(async () => {
     if (!enabled || typeof window === 'undefined') return;
 
@@ -72,9 +82,9 @@ export function ExamWebcamProctor({
       setHasPermission(false);
       setProctorStatus('inactive');
       setStatusMessage('Không thể mở camera. Vui lòng cấp quyền.');
-      onCameraViolation?.('camera_inactive', 'Thí sinh từ chối hoặc không có webcam khả dụng.');
+      onCameraViolationRef.current?.('camera_inactive', 'Thí sinh từ chối hoặc không có webcam khả dụng.');
     }
-  }, [enabled, onCameraViolation]);
+  }, [enabled]);
 
   useEffect(() => {
     if (enabled) {
@@ -91,13 +101,13 @@ export function ExamWebcamProctor({
 
   // 2. Định kỳ quét độ sáng khung hình bằng Canvas ẩn để phát hiện camera bị che khuất
   const inspectCameraFrame = useCallback(() => {
-    if (!videoRef.current || !streamRef.current || proctorStatus === 'loading') return;
+    if (!videoRef.current || !streamRef.current || proctorStatusRef.current === 'loading') return;
 
     const video = videoRef.current;
     if (video.readyState < 2 || video.paused || video.ended) {
       setProctorStatus('inactive');
       setStatusMessage('Mất tín hiệu camera');
-      onCameraViolation?.('camera_inactive', 'Video bị dừng hoặc mất tín hiệu.');
+      onCameraViolationRef.current?.('camera_inactive', 'Video bị dừng hoặc mất tín hiệu.');
       return;
     }
 
@@ -134,9 +144,12 @@ export function ExamWebcamProctor({
       if (avgBrightness < 15) {
         setProctorStatus('blocked');
         setStatusMessage('Cảnh báo: Camera bị che khuất!');
-        onCameraViolation?.('camera_blocked', `Camera bị che hoặc phòng quá tối (Độ sáng: ${Math.round(avgBrightness)})`);
+        onCameraViolationRef.current?.(
+          'camera_blocked',
+          `Camera bị che hoặc phòng quá tối (Độ sáng: ${Math.round(avgBrightness)})`,
+        );
       } else {
-        if (proctorStatus === 'blocked') {
+        if (proctorStatusRef.current === 'blocked') {
           setProctorStatus('normal');
           setStatusMessage('Đang giám sát AI (Hợp lệ)');
         }
@@ -144,7 +157,7 @@ export function ExamWebcamProctor({
     } catch (inspectionErr) {
       console.warn('Lỗi phân tích khung hình video:', inspectionErr);
     }
-  }, [onCameraViolation, proctorStatus]);
+  }, []);
 
   // Chạy kiểm tra định kỳ mỗi 60 giây
   useEffect(() => {

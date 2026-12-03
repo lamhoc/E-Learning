@@ -1097,3 +1097,24 @@
     + Đã chạy contract test: `NormalizedImage` & khử trùng, Gemini Vision (`2.5` -> `2.0` -> `1.5`, `base64` thuần, `maxOutputTokens: 4096`), Groq Vision (1 tin `role: 'user'`, KHÔNG `role: 'system'`, `max_completion_tokens: 2048`), `AiVisionUnavailableError`, kiểm toán 225 file 0 lỗi Server/Client boundary.
     + Chạy `npx tsc --noEmit` và `npm run build` đạt **0 lỗi** (32/32 static + toàn bộ dynamic routes).
     + Tạo Local Commit an toàn (TUYỆT ĐỐI không `git push`) và ghi nhận commit hash rút gọn cạnh tiêu đề Phase 92.
+
+- [x] **Phase 93**: Tổng rà soát tìm bug (QA Audit), tự động sửa an toàn (surgical fix) & dọn dẹp xóa file dư thừa không sử dụng trên toàn dự án E-Learning (Admin, Giảng viên, Học sinh):
+  - **Nguyên tắc an toàn**: Chỉ sửa đúng điểm lỗi, không refactor diện rộng, không sửa schema/DB/RLS, chỉ xóa file khi đã xác minh 0 lượt tham chiếu (nghi ngờ = giữ lại), chạy `npx tsc --noEmit` sau mỗi đợt sửa/xóa.
+  - [x] **Mục tiêu 1 (Quét tĩnh & Runtime toàn mã nguồn)**:
+    + Quét toàn bộ 225 → 214 file mã nguồn: 0 lỗi ranh giới Server/Client (`'use client'` trong server/API/lib), 0 link nội bộ 404, 0 lỗi `await params`/`await searchParams`, 0 lộ thương hiệu cũ (`Mầm Học`/`MamHoc`), 0 lộ tag nội bộ (`[CAMERA_REQUIRED]`/`[SHOW_ANSWERS]`/`[AUTO_GRADE_ESSAY]`) hay UUID thô.
+  - [x] **Mục tiêu 2 (Kiểm toán Bảo mật, Dữ liệu, AI & Giao diện 3 phân hệ)**:
+    + Xác minh Auth/RBAC (`lib/auth-cache.ts`, `AdminLayout`, `TeacherLayout`, `StudentLayout`, API routes, Server Actions), khóa đáp án tuyệt đối khi `showAnswersAfterSubmit = false` (`lib/student-exam-review.ts`), `revalidatePath` đồng bộ sau nộp bài/chấm bài, và `maxDuration = 60` trên toàn bộ endpoint AI.
+  - [x] **Mục tiêu 3 (Sửa lỗi phẫu thuật — Surgical Fixes)**:
+    + `components/student/exam-webcam-proctor.tsx`: dùng `onCameraViolationRef` & `proctorStatusRef` sửa triệt để lỗi khởi tạo lại `getUserMedia()` mỗi 1 giây theo đồng hồ đếm ngược và reset bộ đếm quét độ sáng camera.
+    + `components/student/exam-taking-client.tsx`: bỏ gọi đúp `logExamTabViolationAction` trong `handleCameraViolation` (tránh ghi đúp DB & gửi đúp thông báo GV), bổ sung `isSubmittingRef` + `try/catch` chống kẹt `isSubmitting`/`savingStatus` khi nộp bài hoặc lưu câu trả lời gặp lỗi mạng, thêm `suppressHydrationWarning` cho đồng hồ đếm ngược.
+    + `components/student/start-exam-button.tsx` & `components/student/exam-answer-review-modal.tsx`: bổ sung `try/catch` / `.catch()` chống kẹt trạng thái `isLoading`/`loading` vô hạn.
+    + `components/teacher/ai-generator-modal.tsx`, `components/teacher/ai-generator-standalone.tsx`, `components/teacher/upload-document-modal.tsx`, `components/teacher/exam-create-form.tsx`: bổ sung `try/catch/finally` cho toàn bộ Server Action tránh kẹt modal/nút bấm khi mạng lỗi hoặc quá thời gian; thay `JSON.parse(JSON.stringify(draft))` bằng spread `{ ...draft }`.
+    + `app/api/uploads/[...path]/route.ts` & `lib/storage/local-storage.ts`: bọc `try/catch` cho `decodeURIComponent` (trả HTTP 400 thay vì 500 `URIError`) và siết chặt kiểm tra prefix `STORAGE_ROOT + path.sep`.
+    + `app/admin/teacher-access/page.tsx`: bảo vệ `formatDate` khỏi `RangeError` khi ngày rỗng/không hợp lệ.
+    + `app/student/results/page.tsx`: thêm `min-w-0` và responsive padding `p-4 sm:p-6 md:p-8 lg:p-10` chống tràn ngang trên màn hình mobile 360px.
+  - [x] **Mục tiêu 4 (Rà soát & Xóa an toàn 12 file dư thừa 0 tham chiếu)**:
+    + Đã xác minh 0 tham chiếu toàn dự án và xóa sạch 12 file chết: `node` (0 byte), `components/admin/admin-nav.tsx`, `components/chat/chat-message-content.tsx`, `components/layout/header.tsx`, `components/student/student-sidebar.tsx`, `components/teacher/teacher-sidebar.tsx`, `components/teacher/class-material-list.tsx`, `components/teacher/class-material-upload-form.tsx`, `components/teacher/create-assignment-dialog.tsx`, `components/ui/avatar.tsx`, `lib/academic-fallback-responder.ts`, `lib/domain-fallback-generator.ts`.
+    + Giữ lại theo nguyên tắc nghi ngờ = giữ lại: `lib/ai-engine.ts` (barrel alias) và `app/teacher/grading/[attemptId]/actions.ts` (wrapper tương thích ngược).
+  - [x] **Mục tiêu 5 (Kiểm chứng tổng thể, Smoke Test & Local Commit)**:
+    + Chạy `npx tsc --noEmit` (0 lỗi), kiểm toán Server/Client 214 file (0 lỗi), `npm run build` thành công 100% (0 lỗi, 32/32 static + toàn bộ dynamic routes), chạy 6/6 smoke test lõi + 19/19 HTTP production smoke test (0 lỗi 500 / 0 lỗi 404 asset).
+    + Tạo Local Commit an toàn (TUYỆT ĐỐI không `git push`) và ghi nhận commit hash rút gọn cạnh tiêu đề Phase 93.

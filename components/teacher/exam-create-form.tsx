@@ -236,6 +236,7 @@ export function ExamCreateForm({
       return;
     }
 
+    if (isSubmitting) return;
     setIsSubmitting(true);
 
     const payload = {
@@ -258,23 +259,29 @@ export function ExamCreateForm({
       })),
     };
 
-    const res = isEditMode && initialExam?.id
-      ? await updateExamAction({ ...payload, examId: initialExam.id })
-      : await createExamAction(payload);
+    try {
+      const res = isEditMode && initialExam?.id
+        ? await updateExamAction({ ...payload, examId: initialExam.id })
+        : await createExamAction(payload);
 
-    setIsSubmitting(false);
-
-    if (res.status === 'error') {
-      setSubmitError(res.message);
-    } else {
-      setSuccessMessage(res.message);
-      setTimeout(() => {
-        startTransition(() => {
-          const targetTab = publishImmediately ? 'published' : 'draft';
-          router.push(`/teacher/exams?tab=${targetTab}`);
-          router.refresh();
-        });
-      }, 1200);
+      if (res.status === 'error') {
+        setSubmitError(res.message);
+      } else {
+        setSuccessMessage(res.message);
+        setTimeout(() => {
+          startTransition(() => {
+            const targetTab = publishImmediately ? 'published' : 'draft';
+            router.push(`/teacher/exams?tab=${targetTab}`);
+            router.refresh();
+          });
+        }, 1200);
+      }
+    } catch (err) {
+      setSubmitError(
+        err instanceof Error ? err.message : 'Mất kết nối máy chủ khi lưu đề thi. Vui lòng thử lại.',
+      );
+    } finally {
+      setIsSubmitting(false);
     }
   };
 

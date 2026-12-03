@@ -150,28 +150,50 @@ export function ExamTakingClient({
     return Math.max(0, ends - Date.now());
   });
 
+  const isSubmittingRef = useRef(false);
+
   const submitAttemptWithRetry = async () => {
-    const firstRes = await submitExamAttemptAction(activeAttempt.id, exam.id, answersRef.current);
-    if (firstRes.status === 'success') return firstRes;
-    // Thử lại 1 lần nếu gặp lỗi kết nối tạm thời khi tự động nộp bài
+    try {
+      const firstRes = await submitExamAttemptAction(activeAttempt.id, exam.id, answersRef.current);
+      if (firstRes.status === 'success') return firstRes;
+    } catch {
+      // Thử lại 1 lần bên dưới nếu gặp ngoại lệ mạng tạm thời
+    }
     await new Promise((resolve) => setTimeout(resolve, 600));
-    return submitExamAttemptAction(activeAttempt.id, exam.id, answersRef.current);
+    try {
+      return await submitExamAttemptAction(activeAttempt.id, exam.id, answersRef.current);
+    } catch (err) {
+      return {
+        status: 'error' as const,
+        message: err instanceof Error ? err.message : 'Mất kết nối máy chủ khi nộp bài. Vui lòng thử lại.',
+      };
+    }
   };
 
   const handleForceSubmit = async () => {
-    if (isSubmitting) return;
+    if (isSubmittingRef.current) return;
+    isSubmittingRef.current = true;
     setIsSubmitting(true);
-    await exitFullscreenSafe();
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('exam-fullscreen-mode', { detail: { active: false } }));
+    try {
+      await exitFullscreenSafe();
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('exam-fullscreen-mode', { detail: { active: false } }));
+      }
+      const res = await submitAttemptWithRetry();
+      if (res.status === 'error') {
+        setSubmitError(res.message);
+        isSubmittingRef.current = false;
+        setIsSubmitting(false);
+        return;
+      }
+      startTransition(() => {
+        router.refresh();
+      });
+    } catch (err) {
+      setSubmitError(err instanceof Error ? err.message : 'Không thể tự động nộp bài. Vui lòng bấm Nộp bài.');
+      isSubmittingRef.current = false;
+      setIsSubmitting(false);
     }
-    const res = await submitAttemptWithRetry();
-    if (res.status === 'error') {
-      setSubmitError(res.message);
-    }
-    startTransition(() => {
-      router.refresh();
-    });
   };
 
   // Timer Tick & Auto-submit on Expiry
@@ -192,19 +214,29 @@ export function ExamTakingClient({
 
   // Tab switch & Fullscreen violation detection
   const handleAutoSubmitOnTabViolation = async () => {
-    if (isSubmitting) return;
+    if (isSubmittingRef.current) return;
+    isSubmittingRef.current = true;
     setIsSubmitting(true);
-    await exitFullscreenSafe();
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('exam-fullscreen-mode', { detail: { active: false } }));
+    try {
+      await exitFullscreenSafe();
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('exam-fullscreen-mode', { detail: { active: false } }));
+      }
+      const res = await submitAttemptWithRetry();
+      if (res.status === 'error') {
+        setSubmitError(res.message);
+        isSubmittingRef.current = false;
+        setIsSubmitting(false);
+        return;
+      }
+      startTransition(() => {
+        router.refresh();
+      });
+    } catch (err) {
+      setSubmitError(err instanceof Error ? err.message : 'Không thể nộp bài tự động. Vui lòng thử lại.');
+      isSubmittingRef.current = false;
+      setIsSubmitting(false);
     }
-    const res = await submitAttemptWithRetry();
-    if (res.status === 'error') {
-      setSubmitError(res.message);
-    }
-    startTransition(() => {
-      router.refresh();
-    });
   };
 
   const handleViolationLog = async (violationCount: number, reason: ProctorViolationReason) => {
@@ -333,40 +365,59 @@ export function ExamTakingClient({
   const handleEssayBlur = async (questionId: string) => {
     const current = answers[questionId];
     setSavingStatus('saving');
-    const res = await saveStudentAnswerAction(activeAttempt.id, exam.id, questionId, {
-      selectedOption: current?.selected_option ?? null,
-      answerText: current?.answer_text ?? null,
-    });
-    setSavingStatus(res.status === 'success' ? 'saved' : 'error');
+    try {
+      const res = await saveStudentAnswerAction(activeAttempt.id, exam.id, questionId, {
+        selectedOption: current?.selected_option ?? null,
+        answerText: current?.answer_text ?? null,
+      });
+      setSavingStatus(res.status === 'success' ? 'saved' : 'error');
+    } catch {
+      setSavingStatus('error');
+    }
   };
 
   const handleSubmitConfirm = async () => {
+    if (isSubmittingRef.current) return;
+    isSubmittingRef.current = true;
     setIsSubmitting(true);
     setSubmitError(null);
-    await exitFullscreenSafe();
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('exam-fullscreen-mode', { detail: { active: false } }));
-    }
+    try {
+      await exitFullscreenSafe();
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('exam-fullscreen-mode', { detail: { active: false } }));
+      }
 
-    const res = await submitExamAttemptAction(activeAttempt.id, exam.id, answersRef.current);
-    if (res.status === 'error') {
-      setSubmitError(res.message);
+      const res = await submitExamAttemptAction(activeAttempt.id, exam.id, answersRef.current);
+      if (res.status === 'error') {
+        setSubmitError(res.message);
+        isSubmittingRef.current = false;
+        setIsSubmitting(false);
+        await enterFullscreenSafe();
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('exam-fullscreen-mode', { detail: { active: true } }));
+        }
+      } else {
+        setIsSubmitModalOpen(false);
+        startTransition(() => {
+          router.refresh();
+        });
+      }
+    } catch (err) {
+      setSubmitError(
+        err instanceof Error ? err.message : 'Mất kết nối khi nộp bài. Vui lòng thử lại.',
+      );
+      isSubmittingRef.current = false;
       setIsSubmitting(false);
       await enterFullscreenSafe();
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('exam-fullscreen-mode', { detail: { active: true } }));
       }
-    } else {
-      setIsSubmitModalOpen(false);
-      startTransition(() => {
-        router.refresh();
-      });
     }
   };
 
-  const handleCameraViolation = (violationType: 'camera_blocked' | 'camera_inactive', message: string) => {
+  // triggerManualViolation đã tự gọi onViolation -> handleViolationLog nên không gọi logExamTabViolationAction lần 2 (tránh ghi đúp DB)
+  const handleCameraViolation = () => {
     triggerManualViolation('camera_blocked');
-    void logExamTabViolationAction(activeAttempt.id, exam.id, tabSwitchCount + 1, violationType);
   };
 
   const formatTimer = (ms: number) => {
@@ -667,7 +718,7 @@ export function ExamTakingClient({
               }`}
             >
               <Clock className="size-4" />
-              <span>{formatTimer(timeLeftMs)}</span>
+              <span suppressHydrationWarning>{formatTimer(timeLeftMs)}</span>
             </div>
 
             {/* Mobile Palette Button */}

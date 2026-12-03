@@ -16,8 +16,8 @@ export default async function StudentResultsPage() {
   const summary = await getStudentResultsSummary(user.id);
 
   return (
-    <div className="flex min-h-screen bg-slate-50 dark:bg-[#070D18]">
-      <main className="flex-1 p-6 md:p-8 lg:p-10">
+    <div className="flex min-h-screen min-w-0 bg-slate-50 dark:bg-[#070D18]">
+      <main className="flex-1 min-w-0 p-4 sm:p-6 md:p-8 lg:p-10">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between border-b border-slate-200 dark:border-slate-800 pb-6 mb-8">
           <div className="flex items-center gap-3">
             <div className="grid size-12 place-items-center rounded-2xl bg-amber-600/10 dark:bg-amber-500/20 text-amber-600 dark:text-amber-400">
