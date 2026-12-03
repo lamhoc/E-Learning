@@ -38,8 +38,7 @@ if ($task) {
   Start-ScheduledTask -TaskName "AutoBankELearningServer"
 }
 
-# 4. Kiem tra ket noi HTTPS thuc te (tu dong lay DNSName hien tai tu Tailscale)
-Start-Sleep -Seconds 4
+# 4. Cho Next.js mo cong 3000 va kiem tra ket noi HTTPS thuc te (retry toi da 20s, tranh bao 502 gia luc dang khoi dong)
 $publicHost = "e-learning.tail3de3b4.ts.net"
 try {
   $tsJson = & $tsBin status --json 2>$null | ConvertFrom-Json
@@ -48,9 +47,22 @@ try {
   }
 } catch {}
 
-try {
-  $res = Invoke-WebRequest -Uri "https://$publicHost/login" -UseBasicParsing -TimeoutSec 15
-  Write-Host "[4/4] PUBLIC HTTPS OK ($($res.StatusCode)): https://$publicHost" -ForegroundColor Green
-} catch {
-  Write-Host "[4/4] Canh bao kiem tra HTTPS (https://$publicHost): $($_.Exception.Message)" -ForegroundColor Yellow
+$ok = $false
+$lastErr = ""
+for ($i = 1; $i -le 10; $i++) {
+  Start-Sleep -Seconds 2
+  try {
+    $res = Invoke-WebRequest -Uri "https://$publicHost/login" -UseBasicParsing -TimeoutSec 10
+    if ($res.StatusCode -eq 200) {
+      Write-Host "[4/4] PUBLIC HTTPS OK ($($res.StatusCode)): https://$publicHost" -ForegroundColor Green
+      $ok = $true
+      break
+    }
+  } catch {
+    $lastErr = $_.Exception.Message
+  }
+}
+
+if (-not $ok) {
+  Write-Host "[4/4] Canh bao kiem tra HTTPS (https://$publicHost): $lastErr" -ForegroundColor Yellow
 }
