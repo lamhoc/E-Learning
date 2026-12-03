@@ -1119,7 +1119,7 @@
     + Chạy `npx tsc --noEmit` (0 lỗi), kiểm toán Server/Client 214 file (0 lỗi), `npm run build` thành công 100% (0 lỗi, 32/32 static + toàn bộ dynamic routes), chạy 6/6 smoke test lõi + 19/19 HTTP production smoke test (0 lỗi 500 / 0 lỗi 404 asset).
     + Tạo Local Commit an toàn (TUYỆT ĐỐI không `git push`) và ghi nhận commit hash rút gọn cạnh tiêu đề Phase 93.
 
-- [x] **Phase 94**: Sửa triệt để 4 lỗi hiển thị báo cáo QA & tổng rà soát chuẩn hóa ký tự/LaTeX thô, lặp icon (SVG + Emoji), căn lề, độ cao thẻ và vỡ dòng nút bấm toàn hệ thống (`1280x800`, Desktop & Mobile):
+- [x] **Phase 94 (Commit 8afa230)**: Sửa triệt để 4 lỗi hiển thị báo cáo QA & tổng rà soát chuẩn hóa ký tự/LaTeX thô, lặp icon (SVG + Emoji), căn lề, độ cao thẻ và vỡ dòng nút bấm toàn hệ thống (`1280x800`, Desktop & Mobile):
   - [x] **Mục tiêu 1 (Sửa 4 lỗi cụ thể đã báo cáo)**:
     + **Lỗi 1 (`/student/ai-tutor`, `/teacher/ai-tutor`)**: Render mô tả thẻ gợi ý (Prompt Suggestions) trong `components/chat/ai-tutor-workspace.tsx` bằng `<MathText />` để `$2x^2 - 5x + 2 = 0$` hiển thị thành công thức KaTeX sắc nét, không lộ chuỗi `$...$` hay Markdown thô.
     + **Lỗi 2 (`/teacher/exams`)**: Xóa emoji `⚡` trùng trên badge `Tự chấm tự luận` (chỉ giữ 1 icon `<Zap className="size-3.5 shrink-0" />` + `whitespace-nowrap`); tối ưu 4 thẻ thống kê (`grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 items-stretch gap-3 xl:gap-4`, `p-4`, icon `size-10 shrink-0`, `min-w-0 flex-1`, bỏ `truncate` trên tiêu đề & mô tả phụ) để hiển thị trọn vẹn 100% chữ ở `1280x800`.
