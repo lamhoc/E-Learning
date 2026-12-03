@@ -4,7 +4,11 @@ import {
   AiRateLimitError,
   callAiChatCompletion,
   callAiChatStream,
+  hasVisionImages,
   sanitizeChatHistory,
+  sanitizeImageAttachments,
+  type AiChatMessage,
+  type AiImageInput,
 } from '@/lib/ai-provider';
 import {
   buildContinuationPrompt,
@@ -12,18 +16,31 @@ import {
   isTextIncomplete,
 } from '@/lib/ai-continuation';
 import { convertMarkdownTablesToLines } from '@/lib/anti-table-processor';
+import {
+  buildExamContextPrompt,
+  buildVisionSystemPromptAddition,
+  type ExamContextPayload,
+} from '@/lib/exam-tutor-context';
+import { DEFAULT_IMAGE_ONLY_PROMPT } from '@/lib/chat-attachments';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
-type ChatMessage = {
+type IncomingChatMessage = {
   role: 'user' | 'assistant';
   content: string;
+  images?: AiImageInput[];
 };
 
 const MAX_MESSAGES = 25;
 const MAX_MESSAGE_LENGTH = 8000;
+
+function isValidExamContext(value: unknown): value is ExamContextPayload {
+  if (!value || typeof value !== 'object') return false;
+  const obj = value as Record<string, unknown>;
+  return typeof obj.examTitle === 'string' && typeof obj.showAnswersAfterSubmit === 'boolean';
+}
 
 export async function POST(request: Request) {
   let body: unknown;
@@ -33,11 +50,13 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Dữ liệu JSON không hợp lệ.' }, { status: 400 });
   }
 
-  // 1. Chuẩn hóa Input Payload linh hoạt
+  // 1. Chuẩn hóa Input Payload linh hoạt (hỗ trợ cả text, images và examContext)
   const rawInput = body as {
     messages?: unknown;
     message?: unknown;
     history?: unknown;
+    images?: unknown;
+    examContext?: unknown;
     continueFrom?: unknown;
     stream?: unknown;
   } | null;
@@ -51,46 +70,74 @@ export async function POST(request: Request) {
       ? rawInput.continueFrom.trim()
       : null;
 
+  const rootImages = sanitizeImageAttachments(rawInput?.images);
+  const examContext = isValidExamContext(rawInput?.examContext) ? rawInput.examContext : null;
+
   let rawList: unknown[] = [];
 
   if (Array.isArray(rawInput?.messages)) {
     rawList = rawInput.messages;
-  } else if (typeof rawInput?.message === 'string' && rawInput.message.trim()) {
+  } else if (
+    (typeof rawInput?.message === 'string' && rawInput.message.trim()) ||
+    rootImages.length > 0
+  ) {
+    const userText =
+      typeof rawInput?.message === 'string' && rawInput.message.trim()
+        ? rawInput.message.trim()
+        : DEFAULT_IMAGE_ONLY_PROMPT;
+    const latestEntry = {
+      role: 'user',
+      content: userText,
+      ...(rootImages.length > 0 ? { images: rootImages } : {}),
+    };
     if (Array.isArray(rawInput?.history)) {
-      rawList = [...rawInput.history, { role: 'user', content: rawInput.message }];
+      rawList = [...rawInput.history, latestEntry];
     } else {
-      rawList = [{ role: 'user', content: rawInput.message }];
+      rawList = [latestEntry];
     }
+  } else if (rootImages.length > 0) {
+    rawList = [{ role: 'user', content: DEFAULT_IMAGE_ONLY_PROMPT, images: rootImages }];
   }
 
   if (rawList.length === 0 || rawList.length > MAX_MESSAGES) {
     return NextResponse.json(
       { error: 'Danh sách tin nhắn không hợp lệ hoặc vượt quá giới hạn.' },
-      { status: 400 }
+      { status: 400 },
     );
   }
 
-  const messages: ChatMessage[] = [];
+  const messages: IncomingChatMessage[] = [];
   for (const item of rawList) {
-    if (
-      !item ||
-      typeof item !== 'object' ||
-      !('role' in item) ||
-      !('content' in item) ||
-      (item.role !== 'user' && item.role !== 'assistant') ||
-      typeof item.content !== 'string' ||
-      item.content.trim().length === 0 ||
-      item.content.length > MAX_MESSAGE_LENGTH
-    ) {
-      continue;
+    if (!item || typeof item !== 'object' || !('role' in item)) continue;
+    const rec = item as Record<string, unknown>;
+    if (rec.role !== 'user' && rec.role !== 'assistant') continue;
+
+    const itemImages = rec.role === 'user' ? sanitizeImageAttachments(rec.images) : [];
+    const rawContent = typeof rec.content === 'string' ? rec.content.trim() : '';
+    if (rawContent.length > MAX_MESSAGE_LENGTH) continue;
+
+    const finalContent = rawContent || (itemImages.length > 0 ? DEFAULT_IMAGE_ONLY_PROMPT : '');
+    if (!finalContent) continue;
+
+    messages.push({
+      role: rec.role,
+      content: finalContent,
+      ...(itemImages.length > 0 ? { images: itemImages } : {}),
+    });
+  }
+
+  // Nếu client truyền `images` ở root body -> gắn vào tin nhắn `user` cuối cùng
+  if (rootImages.length > 0 && messages.length > 0) {
+    const lastMsg = messages[messages.length - 1];
+    if (lastMsg.role === 'user' && (!lastMsg.images || lastMsg.images.length === 0)) {
+      lastMsg.images = rootImages;
     }
-    messages.push({ role: item.role, content: item.content.trim() });
   }
 
   if (messages.length === 0) {
     return NextResponse.json(
       { error: 'Danh sách tin nhắn hợp lệ đang bị rỗng.' },
-      { status: 400 }
+      { status: 400 },
     );
   }
 
@@ -99,13 +146,13 @@ export async function POST(request: Request) {
   if (authError === 'Tài khoản đã bị khóa.') {
     return NextResponse.json(
       { error: 'Tài khoản của bạn hiện đang bị khóa. Vui lòng liên hệ quản trị viên.' },
-      { status: 403 }
+      { status: 403 },
     );
   }
   if (!authUser) {
     return NextResponse.json(
       { error: 'Vui lòng đăng nhập để sử dụng Gia sư AI.' },
-      { status: 401 }
+      { status: 401 },
     );
   }
 
@@ -114,7 +161,18 @@ export async function POST(request: Request) {
 
   const isTeacher = userRole === 'teacher' || userRole === 'admin';
 
-  const systemPrompt = `Bạn là Gia sư AI thông minh và toàn năng trên nền tảng E-Learning Đại học Lạc Hồng (LHU).
+  // Làm sạch và chuẩn hóa lịch sử (tự cắt lời chào assistant ở đầu, chỉ giữ base64 ảnh cho lượt cuối, tối đa 8 tin / 8.000 ký tự)
+  const sanitized = sanitizeChatHistory(messages);
+  const requestHasImages = hasVisionImages(sanitized);
+  const latestUserText =
+    [...sanitized].reverse().find((m) => m.role === 'user')?.content || DEFAULT_IMAGE_ONLY_PROMPT;
+
+  const examContextBlocks = examContext
+    ? buildExamContextPrompt(examContext, latestUserText)
+    : null;
+
+  const systemPromptParts = [
+    `Bạn là Gia sư AI thông minh và toàn năng trên nền tảng E-Learning Đại học Lạc Hồng (LHU).
 Bạn hoạt động như một trợ lý AI chat đa năng thực thụ (tương tự Google Gemini / ChatGPT), trả lời tự nhiên, chính xác, thân thiện và hữu ích cho MỌI yêu cầu mà ${isTeacher ? 'giảng viên' : 'học sinh / sinh viên'} đưa ra:
 - Học thuật & Chuyên môn: Toán, Lý, Hóa, Sinh, Sử, Địa, Văn, Tiếng Anh, Kinh tế, Luật, Lập trình & CNTT, soạn giáo án, đề thi, rubric chấm điểm, giải bài tập từng bước.
 - Đời sống & Sáng tạo tự do: Viết kịch bản thuyết trình (kể cả về môi trường, công nghệ, văn hóa, trò chơi giải trí / game như Pet Simulator 99, Minecraft...), tóm tắt văn bản, dịch thuật, viết email/báo cáo, kỹ năng mềm, lên kế hoạch học tập, brainstorm ý tưởng.
@@ -125,22 +183,27 @@ QUY TẮC TRÌNH BÀY & TOÁN HỌC:
 2. Trình bày từng dòng rõ ràng, thoáng mắt, có khoảng cách giữa các ý.
 3. Bọc công thức toán học/khoa học bằng KaTeX chuẩn: dùng $...$ cho công thức trong dòng và $$...$$ cho công thức riêng một dòng. Tuyệt đối không dùng \\(...\\) hay \\[...\\].
 4. Nếu người dùng yêu cầu tạo đề kiểm tra / câu hỏi có phân bổ điểm: áp dụng thang điểm 10 chuẩn Việt Nam và viết mỗi tiêu chí rubric gọn trên 1 dòng (**[Tên tiêu chí] ([X.X] điểm):** [Yêu cầu ngắn gọn]).
-5. Nếu người dùng yêu cầu câu hỏi TỰ LUẬN: tuyệt đối không xuất phương án A, B, C, D; chỉ xuất 4 phương án A, B, C, D khi yêu cầu rõ TRẮC NGHIỆM.`;
+5. Nếu người dùng yêu cầu câu hỏi TỰ LUẬN: tuyệt đối không xuất phương án A, B, C, D; chỉ xuất 4 phương án A, B, C, D khi yêu cầu rõ TRẮC NGHIỆM.`,
+  ];
 
-  // Làm sạch và chuẩn hóa lịch sử (tự cắt lời chào assistant ở đầu, tối đa 8 tin / 8.000 ký tự)
-  const sanitized = sanitizeChatHistory(messages);
+  if (examContextBlocks) {
+    systemPromptParts.push(examContextBlocks.systemContextBlock);
+  }
+  if (requestHasImages) {
+    systemPromptParts.push(buildVisionSystemPromptAddition());
+  }
+
+  const systemPrompt = systemPromptParts.join('\n\n');
 
   // Xử lý kịch bản: Người dùng bấm "▶ Tiếp tục viết phần còn lại" (continueFrom)
   if (continueFromText) {
-    const latestUserPrompt =
-      [...sanitized].reverse().find((m) => m.role === 'user')?.content || 'Hãy hoàn thành tiếp phần còn lại.';
-    const contPrompt = buildContinuationPrompt(latestUserPrompt, continueFromText);
+    const contPrompt = buildContinuationPrompt(latestUserText, continueFromText);
 
-    const contAiMessages = [
-      { role: 'system' as const, content: systemPrompt },
-      { role: 'user' as const, content: latestUserPrompt },
-      { role: 'assistant' as const, content: continueFromText },
-      { role: 'user' as const, content: contPrompt },
+    const contAiMessages: AiChatMessage[] = [
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: latestUserText },
+      { role: 'assistant', content: continueFromText },
+      { role: 'user', content: contPrompt },
     ];
 
     try {
@@ -148,12 +211,12 @@ QUY TẮC TRÌNH BÀY & TOÁN HỌC:
         messages: contAiMessages,
         temperature: 0.3,
         max_tokens: 4096,
-        requestTimeoutMs: 10000,
+        requestTimeoutMs: 12000,
       });
 
       const merged = mergeContinuation(continueFromText, contResult.content);
       const cleanMerged = convertMarkdownTablesToLines(merged);
-      const isStillTruncated = isTextIncomplete(cleanMerged, contResult.finishReason, latestUserPrompt);
+      const isStillTruncated = isTextIncomplete(cleanMerged, contResult.finishReason, latestUserText);
 
       return NextResponse.json({
         reply: cleanMerged,
@@ -165,27 +228,35 @@ QUY TẮC TRÌNH BÀY & TOÁN HỌC:
       console.warn('[Chat-AI Continue] Lỗi khi tiếp tục sinh:', contErr);
       return NextResponse.json(
         { error: 'Không thể tiếp tục sinh nội dung. Vui lòng bấm thử lại.' },
-        { status: 500 }
+        { status: 500 },
       );
     }
   }
 
-  const aiMessages = [
-    { role: 'system' as const, content: systemPrompt },
-    ...sanitized.map((m, idx, arr) => {
-      // Chỉ gắn lời nhắc nhẹ khi người dùng yêu cầu rõ Tự luận để tránh làm nhiễu các câu hỏi tự do
-      if (idx === arr.length - 1 && m.role === 'user' && /tự\s*luận/i.test(m.content)) {
-        return {
-          role: 'user' as const,
-          content: `${m.content}\n\n[Lưu ý: Đây là yêu cầu TỰ LUẬN, tuyệt đối không xuất phương án A-B-C-D; dùng thang điểm 10 chuẩn và rubric 1 dòng.]`,
-        };
+  const aiMessages: AiChatMessage[] = [
+    { role: 'system', content: systemPrompt },
+    ...sanitized.map((m, idx, arr): AiChatMessage => {
+      const isLastUser = idx === arr.length - 1 && m.role === 'user';
+      if (!isLastUser) {
+        return { role: m.role, content: m.content };
       }
+
+      let finalContent = m.content;
+      if (examContextBlocks?.userFocusBlock) {
+        finalContent = `${examContextBlocks.userFocusBlock}\n\nYÊU CẦU CỦA HỌC SINH: ${finalContent}`;
+      } else if (/tự\s*luận/i.test(finalContent) && !requestHasImages) {
+        finalContent = `${finalContent}\n\n[Lưu ý: Đây là yêu cầu TỰ LUẬN, tuyệt đối không xuất phương án A-B-C-D; dùng thang điểm 10 chuẩn và rubric 1 dòng.]`;
+      }
+
       return {
-        role: m.role,
-        content: m.content,
+        role: 'user',
+        content: finalContent,
+        ...(m.images && m.images.length > 0 ? { images: m.images } : {}),
       };
     }),
   ];
+
+  const requestTimeoutMs = requestHasImages ? 18000 : 10000;
 
   // 3. Xử lý Streaming (SSE) nếu client yêu cầu
   if (isStreamRequested) {
@@ -194,7 +265,7 @@ QUY TẮC TRÌNH BÀY & TOÁN HỌC:
         messages: aiMessages,
         temperature: 0.35,
         max_tokens: 4096,
-        requestTimeoutMs: 10000,
+        requestTimeoutMs,
       });
 
       const encoder = new TextEncoder();
@@ -225,21 +296,20 @@ QUY TẮC TRÌNH BÀY & TOÁN HỌC:
       });
     } catch (streamInitErr) {
       console.warn('[Chat-AI Stream] Khởi tạo stream thất bại, fallback sang JSON:', streamInitErr);
-      // Fallback xuống JSON bên dưới
     }
   }
 
-  // 4. Xử lý Completion qua Multi-Provider Cascade + Server-Side Auto-Continuation
+  // 4. Xử lý Completion qua Multi-Provider Cascade (tự động tách Vision Multimodal nếu có ảnh)
+  let visionConfigError: string | null = null;
   try {
     const result = await callAiChatCompletion({
       messages: aiMessages,
       temperature: 0.35,
       max_tokens: 4096,
-      requestTimeoutMs: 10000,
+      requestTimeoutMs,
     });
 
     if (result.content) {
-      // Áp dụng bộ lọc Anti-Table Post-Processor để chặn 100% bảng bị lọt ra
       const cleanReply = convertMarkdownTablesToLines(result.content);
       return NextResponse.json({
         reply: cleanReply,
@@ -257,17 +327,32 @@ QUY TẮC TRÌNH BÀY & TOÁN HỌC:
         {
           status: 429,
           headers: { 'Retry-After': String(aiErr.retryAfterSeconds) },
-        }
+        },
       );
     }
-    console.warn('[Chat-AI] Tất cả các cổng AI trực tuyến (Gemini, Groq, Free Gateway) đều không khả dụng:', aiErr);
+    if (
+      requestHasImages &&
+      aiErr instanceof Error &&
+      aiErr.message.includes('GEMINI_API_KEY')
+    ) {
+      visionConfigError = aiErr.message;
+    }
+    console.warn(
+      requestHasImages
+        ? '[Chat-AI Vision] Tất cả cổng Vision AI (Gemini, Groq Llama 4, Free Vision) đều không khả dụng:'
+        : '[Chat-AI] Tất cả các cổng AI trực tuyến (Gemini, Groq, Free Gateway) đều không khả dụng:',
+      aiErr,
+    );
   }
 
-  // Nếu tất cả kết nối mạng đều ngắt hoàn toàn: Thông báo lỗi thân thiện để người dùng thử lại
   return NextResponse.json(
     {
-      error: 'Hiện không thể kết nối tới máy chủ AI. Vui lòng kiểm tra kết nối mạng và nhấn "Thử gửi lại".',
+      error:
+        visionConfigError ||
+        (requestHasImages
+          ? 'Hiện không thể kết nối tới cổng Vision AI để phân tích hình ảnh. Vui lòng thử gửi lại sau giây lát.'
+          : 'Hiện không thể kết nối tới máy chủ AI. Vui lòng kiểm tra kết nối mạng và nhấn "Thử gửi lại".'),
     },
-    { status: 503 }
+    { status: 503 },
   );
 }

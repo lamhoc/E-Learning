@@ -1,34 +1,38 @@
 'use client';
 
-import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   Check,
   ChevronDown,
   ChevronUp,
   Copy,
-  HelpCircle,
   Layers,
-  Lightbulb,
-  ListFilter,
   LoaderCircle,
   MessageCircleQuestion,
-  Send,
   Sparkles,
   X,
-  XCircle,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { MathText } from '@/components/ui/math-text';
 import { stripLeadingQuestionPrefix } from '@/lib/math-utils';
 import { ChatMessageRenderer } from '@/components/chat/ChatMessageRenderer';
+import { ChatComposer } from '@/components/chat/ChatComposer';
+import { ImageLightboxModal } from '@/components/chat/ImageLightboxModal';
+import {
+  DEFAULT_IMAGE_ONLY_PROMPT,
+  toApiImagePayloads,
+  type ChatImageAttachment,
+} from '@/lib/chat-attachments';
+import type { ExamContextPayload, ExamContextQuestion } from '@/lib/exam-tutor-context';
 import type { AttemptReviewQuestion } from '@/lib/student-exam-review';
 
 type TutorMessage = {
   id: string;
   sender: 'student' | 'assistant';
   content: string;
+  images?: ChatImageAttachment[];
 };
 
 type ExamTutorDrawerProps = {
@@ -40,6 +44,50 @@ type ExamTutorDrawerProps = {
   onOpenChange?: (open: boolean) => void;
   initialQuestionNumber?: number | null;
 };
+
+function toExamContextQuestion(
+  q: AttemptReviewQuestion,
+  showAnswers: boolean,
+): ExamContextQuestion {
+  const options = q.options.map((opt) => `${opt.displayKey || opt.key}. ${opt.text}`);
+  let studentAnswer = 'Bỏ trống';
+  if (q.questionType === 'multiple_choice') {
+    if (q.studentOption) {
+      const matched = q.options.find((o) => o.key === q.studentOption);
+      const label = matched?.displayKey || q.studentOption;
+      studentAnswer = matched ? `${label}. ${matched.text}` : label;
+    }
+  } else if (q.studentText?.trim()) {
+    studentAnswer = q.studentText.trim();
+  }
+
+  const base: ExamContextQuestion = {
+    questionNumber: q.questionNumber,
+    type: q.questionType,
+    content: q.questionText,
+    options: q.questionType === 'multiple_choice' ? options : undefined,
+    studentAnswer,
+  };
+
+  if (showAnswers) {
+    if (q.questionType === 'multiple_choice') {
+      const matchedCorrect = q.correctOption
+        ? q.options.find((o) => o.key === q.correctOption)
+        : undefined;
+      const correctLabel = matchedCorrect?.displayKey || q.correctOption;
+      base.correctAnswer = matchedCorrect
+        ? `${correctLabel}. ${matchedCorrect.text}`
+        : correctLabel || null;
+    } else {
+      base.correctAnswer = q.modelAnswer || q.rubric || null;
+      base.sampleAnswer = q.modelAnswer || null;
+    }
+    base.isCorrect = q.isCorrect ?? null;
+    base.explanation = q.explanation || q.teacherFeedback || null;
+  }
+
+  return base;
+}
 
 export function ExamTutorDrawer({
   attemptId,
@@ -62,6 +110,7 @@ export function ExamTutorDrawer({
   };
 
   const [conversationId, setConversationId] = useState<string | null>(null);
+  const [subjectName, setSubjectName] = useState<string>('Môn học');
   const [messages, setMessages] = useState<TutorMessage[]>([]);
   const [questions, setQuestions] = useState<AttemptReviewQuestion[]>([]);
   const [showAnswers, setShowAnswers] = useState<boolean>(false);
@@ -70,37 +119,32 @@ export function ExamTutorDrawer({
   const [questionFilter, setQuestionFilter] = useState<'all' | 'incorrect'>('all');
 
   const [draft, setDraft] = useState('');
+  const [images, setImages] = useState<ChatImageAttachment[]>([]);
+  const [lightboxImage, setLightboxImage] = useState<{ dataUrl: string; name?: string } | null>(null);
   const [isLoadingHistory, setIsLoadingHistory] = useState(false);
   const [isSending, setIsSending] = useState(false);
   const [error, setError] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const messageEndRef = useRef<HTMLDivElement>(null);
-  const inputRef = useRef<HTMLTextAreaElement>(null);
 
-  // Auto-scroll when new messages arrive
+  // Tự động cuộn mượt xuống tin nhắn mới nhất
   useEffect(() => {
     if (!isOpen) return;
     messageEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [isOpen, messages, isSending]);
+  }, [isOpen, messages, isSending, isQuestionsCollapsed]);
 
-  // Focus input when opened
+  // Đóng Drawer bằng phím Escape (trừ khi Lightbox đang mở hoặc đang gửi)
   useEffect(() => {
-    if (!isOpen) return;
-    inputRef.current?.focus();
-  }, [isOpen]);
-
-  // Close on Escape key
-  useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || lightboxImage) return;
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !isSending) setIsOpen(false);
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, isSending]);
+  }, [isOpen, isSending, lightboxImage]);
 
-  // Load conversation & questions when opened
+  // Nạp lịch sử hội thoại & danh sách câu hỏi bài thi
   async function openTutor() {
     setIsOpen(true);
     setError('');
@@ -119,11 +163,19 @@ export function ExamTutorDrawer({
       }
 
       setConversationId(payload.conversationId);
+      if (typeof payload.subjectName === 'string' && payload.subjectName.trim()) {
+        setSubjectName(payload.subjectName);
+      }
       setMessages(payload.messages ?? []);
       const loadedQuestions: AttemptReviewQuestion[] = payload.questions ?? [];
       setQuestions(loadedQuestions);
       const isAllowed = Boolean(payload.showAnswers);
       setShowAnswers(isAllowed);
+
+      // Nếu đã có sẵn nhiều tin nhắn hội thoại cũ và không truyền câu cụ thể -> thu gọn danh sách để đọc rộng
+      if ((payload.messages?.length ?? 0) > 0 && !initialQuestionNumber) {
+        setIsQuestionsCollapsed(true);
+      }
 
       // Nếu có câu làm sai và được xem đáp án, mặc định chọn tab lọc câu sai
       const hasIncorrect = loadedQuestions.some((q) => q.isCorrect === false);
@@ -136,8 +188,8 @@ export function ExamTutorDrawer({
         const found = loadedQuestions.find((q) => q.questionNumber === initialQuestionNumber);
         if (found) setSelectedQuestion(found);
       }
-    } catch (error) {
-      setError(error instanceof Error ? error.message : 'Không thể mở gia sư AI.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Không thể mở gia sư AI.');
     } finally {
       setIsLoadingHistory(false);
     }
@@ -172,14 +224,46 @@ export function ExamTutorDrawer({
     return questions;
   }, [questions, questionFilter, showAnswers]);
 
-  // Gửi tin nhắn tới AI
-  async function sendMessage(textToSend: string) {
-    const content = textToSend.trim();
-    if (!content || !conversationId || isSending || content.length > 2000) return;
+  function buildExamContextPayload(targetQuestion: AttemptReviewQuestion | null): ExamContextPayload {
+    return {
+      examTitle,
+      subjectName,
+      showAnswersAfterSubmit: showAnswers,
+      selectedQuestion: targetQuestion ? toExamContextQuestion(targetQuestion, showAnswers) : null,
+      wrongQuestions: incorrectQuestions.map((q) => toExamContextQuestion(q, showAnswers)),
+      allQuestionsSummary: questions.map((q) => toExamContextQuestion(q, showAnswers)),
+    };
+  }
+
+  // Gửi tin nhắn (kèm examContext đầy đủ & ảnh đính kèm nếu có) tới AI
+  async function sendMessage(
+    textToSend: string,
+    attachedImages: ChatImageAttachment[] = [],
+    overrideQuestion?: AttemptReviewQuestion | null,
+  ) {
+    const rawText = textToSend.trim();
+    const hasImages = attachedImages.length > 0;
+    if ((!rawText && !hasImages) || !conversationId || isSending || rawText.length > 2500) return;
+
+    const content = rawText || DEFAULT_IMAGE_ONLY_PROMPT;
+    const activeQuestion =
+      overrideQuestion !== undefined ? overrideQuestion : selectedQuestion;
+
+    // Tự động thu gọn danh sách câu hỏi ngay khi gửi để mở rộng tối đa không gian đọc câu trả lời
+    setIsQuestionsCollapsed(true);
 
     const pendingId = `pending-${Date.now()}`;
-    setMessages((current) => [...current, { id: pendingId, sender: 'student', content }]);
+    setMessages((current) => [
+      ...current,
+      {
+        id: pendingId,
+        sender: 'student',
+        content,
+        ...(hasImages ? { images: attachedImages } : {}),
+      },
+    ]);
     setDraft('');
+    setImages([]);
     setError('');
     setIsSending(true);
 
@@ -192,11 +276,14 @@ export function ExamTutorDrawer({
           attemptId,
           conversationId,
           content,
+          selectedQuestionNumber: activeQuestion?.questionNumber ?? null,
+          examContext: buildExamContextPayload(activeQuestion ?? null),
+          ...(hasImages ? { images: toApiImagePayloads(attachedImages) } : {}),
         }),
       });
 
       if (!response.ok) {
-        const payload = await response.json();
+        const payload = await response.json().catch(() => ({}));
         throw new Error(payload.error || 'Không thể gửi câu hỏi.');
       }
       if (!response.body) throw new Error('Trình duyệt không hỗ trợ nhận phản hồi streaming.');
@@ -227,42 +314,50 @@ export function ExamTutorDrawer({
           message.id === `assistant-${pendingId}` ? { ...message, content: reply } : message,
         ),
       );
-    } catch (error) {
+    } catch (err) {
       setMessages((current) =>
         current.filter(
           (message) =>
             message.id !== pendingId && message.id !== `assistant-${pendingId}`,
         ),
       );
-      const message = error instanceof Error ? error.message : 'Gia sư AI gặp lỗi khi trả lời.';
+      if (hasImages) {
+        setImages(attachedImages);
+      }
+      if (rawText) {
+        setDraft(rawText);
+      }
+      const message = err instanceof Error ? err.message : 'Gia sư AI gặp lỗi khi trả lời.';
       setError(message);
     } finally {
       setIsSending(false);
     }
   }
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  function handleComposerSubmit() {
     let text = draft.trim();
-    if (selectedQuestion) {
+    if (selectedQuestion && text && !/câu\s*\d+/i.test(text)) {
       text = `[Hỏi Câu ${selectedQuestion.questionNumber}] ${text}`;
     }
-    await sendMessage(text);
+    void sendMessage(text, images, selectedQuestion);
   }
 
-  // Tương tác 1 chạm: Chọn hỏi 1 câu hỏi cụ thể
+  // Tương tác 1 chạm: Chọn hỏi 1 câu hỏi cụ thể -> thu gọn danh sách & gửi kèm toàn bộ đề bài câu đó
   const handleAskSpecificQuestion = (q: AttemptReviewQuestion) => {
     setSelectedQuestion(q);
-    const prompt = `Giải thích chi tiết từng bước Câu ${q.questionNumber} giúp mình và chỉ ra chỗ mình bị nhầm nhé!`;
-    void sendMessage(prompt);
+    setIsQuestionsCollapsed(true);
+    const prompt = `Giải thích chi tiết từng bước Câu ${q.questionNumber} giúp mình và chỉ ra chỗ mình bị nhầm (hoặc cách làm từ đầu nếu bỏ trống) nhé!`;
+    void sendMessage(prompt, [], q);
   };
 
-  // Tương tác 1 chạm: Chữa toàn bộ các câu làm sai
+  // Tương tác 1 chạm: Chữa toàn bộ các câu làm sai -> thu gọn danh sách & gửi kèm danh sách câu sai
   const handleFixAllIncorrect = () => {
     if (incorrectQuestions.length === 0) return;
+    setSelectedQuestion(null);
+    setIsQuestionsCollapsed(true);
     const listStr = incorrectQuestions.map((q) => `Câu ${q.questionNumber}`).join(', ');
-    const prompt = `Mình làm sai các câu sau: ${listStr}. Hãy tổng hợp các lỗi sai trọng tâm và hướng dẫn phương pháp giải từng câu giúp mình nhé!`;
-    void sendMessage(prompt);
+    const prompt = `Mình làm sai các câu sau: ${listStr}. Hãy tổng hợp các lỗi sai trọng tâm và hướng dẫn phương pháp giải chi tiết từng câu giúp mình nhé!`;
+    void sendMessage(prompt, [], null);
   };
 
   const handleCopyMessage = (id: string, text: string) => {
@@ -274,8 +369,8 @@ export function ExamTutorDrawer({
   return (
     <>
       {/* Nút kích hoạt mở Drawer nếu không phải chế độ controlled */}
-      {!isControlled && (
-        variant === 'banner' ? (
+      {!isControlled &&
+        (variant === 'banner' ? (
           <button
             type="button"
             onClick={openTutor}
@@ -293,8 +388,7 @@ export function ExamTutorDrawer({
             <Sparkles aria-hidden="true" className="size-3.5" />
             Hỏi gia sư AI
           </button>
-        )
-      )}
+        ))}
 
       {isOpen && (
         <div className="fixed inset-0 z-50 flex justify-end">
@@ -314,21 +408,19 @@ export function ExamTutorDrawer({
             className="relative flex h-full w-full max-w-full sm:w-[560px] lg:w-[640px] flex-col border-l border-border bg-white dark:bg-[#09111E] shadow-2xl overflow-hidden animate-in slide-in-from-right duration-300"
           >
             {/* Header Drawer */}
-            <header className="flex items-center justify-between gap-3 border-b border-white/10 bg-[#0A275C] px-5 py-3.5 text-white shrink-0">
+            <header className="flex items-center justify-between gap-3 border-b border-white/10 bg-[#0A275C] px-4 sm:px-5 py-3 text-white shrink-0">
               <div className="flex items-center gap-3 min-w-0">
-                <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[#FACC15] text-[#0A275C] shadow-xs">
+                <span className="grid size-9 sm:size-10 shrink-0 place-items-center rounded-xl bg-[#FACC15] text-[#0A275C] shadow-xs">
                   <MessageCircleQuestion aria-hidden="true" className="size-5" />
                 </span>
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
                     <h2 className="font-bold text-sm sm:text-base truncate">Gia sư AI chữa đề</h2>
-                    <Badge className="bg-amber-400 text-slate-950 text-[10px] font-bold px-2 py-0.2">
+                    <Badge className="bg-amber-400 text-slate-950 text-[10px] font-bold px-2 py-0.2 shrink-0">
                       Lượt #{attemptNo}
                     </Badge>
                   </div>
-                  <p className="text-xs text-white/70 truncate mt-0.5">
-                    {examTitle}
-                  </p>
+                  <p className="text-xs text-white/75 truncate mt-0.5">{examTitle}</p>
                 </div>
               </div>
 
@@ -337,26 +429,37 @@ export function ExamTutorDrawer({
                 aria-label="Đóng"
                 disabled={isSending}
                 onClick={() => setIsOpen(false)}
-                className="rounded-lg p-2 text-white/80 transition hover:bg-white/15 hover:text-white disabled:opacity-40 cursor-pointer"
+                className="rounded-lg p-2 text-white/80 transition hover:bg-white/15 hover:text-white disabled:opacity-40 cursor-pointer shrink-0"
               >
                 <X aria-hidden="true" className="size-5" />
               </button>
             </header>
 
-            {/* ── KHU VỰC DANH SÁCH CÂU HỎI TRONG BÀI THI (Có thể thu gọn/mở rộng) ── */}
+            {/* ── KHU VỰC DANH SÁCH CÂU HỎI TRONG BÀI THI (Tự động thu gọn thành 1 dòng gọn gàng khi chat) ── */}
             {questions.length > 0 && (
               <div className="border-b border-slate-200 dark:border-slate-800 bg-slate-100/90 dark:bg-[#0E1726] shrink-0 transition-all">
-                {/* Header thanh câu hỏi */}
-                <div className="flex items-center justify-between px-4 py-2 text-xs">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
-                      <Layers className="size-3.5 text-blue-600 dark:text-blue-400" />
-                      Danh sách câu hỏi ({questions.length})
-                    </span>
+                {/* Thanh tiêu đề 1 dòng gọn gàng */}
+                <div className="flex items-center justify-between gap-2 px-4 py-2 text-xs">
+                  <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                    <button
+                      type="button"
+                      onClick={() => setIsQuestionsCollapsed((prev) => !prev)}
+                      className="font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5 cursor-pointer hover:text-blue-600 dark:hover:text-blue-400 transition"
+                    >
+                      <Layers className="size-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+                      <span>Danh sách câu hỏi ({questions.length})</span>
+                    </button>
 
-                    {/* Bộ lọc nhanh: Tất cả / Câu làm sai */}
-                    {showAnswers && incorrectQuestions.length > 0 && (
-                      <div className="flex items-center gap-1 ml-2">
+                    {/* Khi đang thu gọn & có câu đang xem: hiển thị chip cực gọn ngay trên thanh 1 dòng */}
+                    {isQuestionsCollapsed && selectedQuestion && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-blue-100 dark:bg-blue-950/80 border border-blue-200 dark:border-blue-800 px-2 py-0.5 text-[11px] font-semibold text-blue-800 dark:text-blue-300">
+                        Đang xem Câu {selectedQuestion.questionNumber}
+                      </span>
+                    )}
+
+                    {/* Bộ lọc nhanh: chỉ hiện khi đang mở rộng */}
+                    {!isQuestionsCollapsed && showAnswers && incorrectQuestions.length > 0 && (
+                      <div className="flex items-center gap-1 ml-1">
                         <button
                           type="button"
                           onClick={() => setQuestionFilter('incorrect')}
@@ -386,17 +489,20 @@ export function ExamTutorDrawer({
                   <button
                     type="button"
                     onClick={() => setIsQuestionsCollapsed((prev) => !prev)}
-                    className="flex items-center gap-1 text-[11px] font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 cursor-pointer"
+                    className="flex items-center gap-1 text-[11px] font-semibold text-blue-700 dark:text-blue-400 hover:underline shrink-0 cursor-pointer"
                   >
-                    <span>{isQuestionsCollapsed ? 'Hiện câu hỏi' : 'Thu gọn'}</span>
-                    {isQuestionsCollapsed ? <ChevronDown className="size-3.5" /> : <ChevronUp className="size-3.5" />}
+                    <span>{isQuestionsCollapsed ? 'Mở rộng' : 'Thu gọn'}</span>
+                    {isQuestionsCollapsed ? (
+                      <ChevronDown className="size-3.5" />
+                    ) : (
+                      <ChevronUp className="size-3.5" />
+                    )}
                   </button>
                 </div>
 
-                {/* Nội dung danh sách nút câu hỏi (khi không bị thu gọn) */}
+                {/* Nội dung danh sách nút câu hỏi (khi đang mở rộng) */}
                 {!isQuestionsCollapsed && (
                   <div className="px-4 pb-3 space-y-2.5">
-                    {/* Nút hành động nhanh: Chữa toàn bộ câu sai */}
                     {showAnswers && incorrectQuestions.length > 0 && (
                       <div className="flex items-center justify-between gap-2 pt-1">
                         <button
@@ -415,13 +521,16 @@ export function ExamTutorDrawer({
                     <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto pr-1 no-scrollbar">
                       {displayedQuestions.map((q) => {
                         const isSelected = selectedQuestion?.questionId === q.questionId;
-                        let btnStyle = 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700';
+                        let btnStyle =
+                          'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700';
 
                         if (showAnswers) {
                           if (q.isCorrect === true) {
-                            btnStyle = 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/80 dark:text-emerald-300 border-emerald-300 dark:border-emerald-800';
+                            btnStyle =
+                              'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/80 dark:text-emerald-300 border-emerald-300 dark:border-emerald-800';
                           } else if (q.isCorrect === false) {
-                            btnStyle = 'bg-rose-100 text-rose-800 dark:bg-rose-950/80 dark:text-rose-300 border-rose-300 dark:border-rose-800 font-bold';
+                            btnStyle =
+                              'bg-rose-100 text-rose-800 dark:bg-rose-950/80 dark:text-rose-300 border-rose-300 dark:border-rose-800 font-bold';
                           }
                         }
 
@@ -443,7 +552,7 @@ export function ExamTutorDrawer({
                       })}
                     </div>
 
-                    {/* Hộp chi tiết câu hỏi đang chọn (Preview) */}
+                    {/* Hộp xem trước câu hỏi đang chọn */}
                     {selectedQuestion && (
                       <div className="rounded-xl border border-blue-200 dark:border-blue-900/60 bg-white dark:bg-[#111C2D] p-3 text-xs space-y-2 animate-in fade-in duration-150">
                         <div className="flex items-start justify-between gap-2">
@@ -451,8 +560,8 @@ export function ExamTutorDrawer({
                             <span className="font-bold text-slate-900 dark:text-white">
                               Câu {selectedQuestion.questionNumber}:
                             </span>
-                            {showAnswers && (
-                              selectedQuestion.isCorrect === true ? (
+                            {showAnswers &&
+                              (selectedQuestion.isCorrect === true ? (
                                 <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30 text-[10px]">
                                   Làm đúng
                                 </Badge>
@@ -460,14 +569,13 @@ export function ExamTutorDrawer({
                                 <Badge className="bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30 text-[10px]">
                                   Làm sai
                                 </Badge>
-                              ) : null
-                            )}
+                              ) : null)}
                           </div>
 
                           <button
                             type="button"
                             onClick={() => setSelectedQuestion(null)}
-                            className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                            className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
                             title="Bỏ chọn câu này"
                           >
                             <X className="size-3.5" />
@@ -481,7 +589,12 @@ export function ExamTutorDrawer({
 
                         <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100 dark:border-slate-800 text-[11px]">
                           <span className="text-slate-500 dark:text-slate-400">
-                            Bạn chọn: <strong>{selectedQuestion.studentOption || selectedQuestion.studentText || 'Bỏ trống'}</strong>
+                            Bạn chọn:{' '}
+                            <strong>
+                              {selectedQuestion.studentOption ||
+                                selectedQuestion.studentText ||
+                                'Bỏ trống'}
+                            </strong>
                             {showAnswers && selectedQuestion.correctOption && (
                               <span className="ml-2 text-emerald-600 dark:text-emerald-400">
                                 | Đáp án đúng: <strong>{selectedQuestion.correctOption}</strong>
@@ -507,10 +620,10 @@ export function ExamTutorDrawer({
               </div>
             )}
 
-            {/* ── KHU VỰC NỘI DUNG CHAT CUỘN DỌC ── */}
+            {/* ── KHU VỰC NỘI DUNG CHAT CUỘN DỌC RỘNG RÃI (flex-1 min-h-0 overflow-y-auto) ── */}
             <div
               aria-live="polite"
-              className="flex-1 space-y-4 overflow-y-auto bg-slate-50 dark:bg-[#09111E] px-4 py-5 sm:px-5"
+              className="flex-1 min-h-0 space-y-4 overflow-y-auto bg-slate-50 dark:bg-[#09111E] px-4 py-4 sm:px-5"
             >
               {isLoadingHistory ? (
                 <div className="flex h-full items-center justify-center gap-2 text-sm text-slate-500 dark:text-slate-400">
@@ -527,8 +640,8 @@ export function ExamTutorDrawer({
                   </h3>
                   <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
                     {showAnswers
-                      ? 'Chọn một câu hỏi ở danh sách bên trên hoặc gõ câu hỏi để Gia sư AI phân tích lý do sai, hướng dẫn công thức và cách giải chi tiết.'
-                      : 'Đề thi đang ở chế độ bảo mật khóa đáp án. Gia sư AI sẽ hướng dẫn phương pháp giải và định lý để bạn tự rèn luyện mà không tiết lộ trực tiếp kết quả.'}
+                      ? 'Chọn một câu hỏi bên trên, gửi ảnh bài làm viết tay hoặc gõ câu hỏi để Gia sư AI phân tích lỗi sai và hướng dẫn cách giải chi tiết.'
+                      : 'Đề thi đang ở chế độ khóa đáp án. Gia sư AI sẽ hướng dẫn phương pháp giải, công thức và phân tích ảnh bài làm mà không tiết lộ trực tiếp kết quả.'}
                   </p>
                 </div>
               ) : (
@@ -572,10 +685,39 @@ export function ExamTutorDrawer({
                         </div>
                       )}
 
+                      {/* Hiển thị ảnh đã gửi trong bong bóng tin nhắn của học sinh */}
+                      {message.sender === 'student' &&
+                        message.images &&
+                        message.images.length > 0 && (
+                          <div className="mb-2 flex flex-wrap gap-2">
+                            {message.images.map((img) => (
+                              <button
+                                key={img.id}
+                                type="button"
+                                onClick={() =>
+                                  setLightboxImage({ dataUrl: img.dataUrl, name: img.name })
+                                }
+                                className="overflow-hidden rounded-xl border border-white/25 cursor-zoom-in transition hover:opacity-95"
+                                title="Bấm để phóng to ảnh"
+                              >
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img
+                                  src={img.dataUrl}
+                                  alt={img.name}
+                                  className="max-h-44 max-w-[220px] rounded-xl object-cover bg-white"
+                                />
+                              </button>
+                            ))}
+                          </div>
+                        )}
+
                       {message.sender === 'assistant' ? (
                         <ChatMessageRenderer content={message.content} />
                       ) : (
-                        <MathText content={message.content} className="whitespace-pre-wrap break-words" />
+                        <MathText
+                          content={message.content}
+                          className="whitespace-pre-wrap break-words"
+                        />
                       )}
                     </div>
                   </article>
@@ -585,7 +727,7 @@ export function ExamTutorDrawer({
               {isSending && (
                 <div className="flex items-center gap-2 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111C2D] px-4 py-3 text-xs text-slate-600 dark:text-slate-300 max-w-xs shadow-xs animate-pulse">
                   <LoaderCircle aria-hidden="true" className="size-3.5 animate-spin text-blue-600 dark:text-blue-400" />
-                  <span>Gia sư AI đang soạn câu trả lời...</span>
+                  <span>Gia sư AI đang phân tích và soạn lời giải...</span>
                 </div>
               )}
               <div ref={messageEndRef} />
@@ -595,78 +737,70 @@ export function ExamTutorDrawer({
             {error && (
               <div
                 role="alert"
-                className="mx-4 mt-2 flex items-start gap-2 rounded-xl border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/40 px-3.5 py-2.5 text-xs text-red-800 dark:text-red-300 sm:mx-5"
+                className="mx-4 mt-2 flex items-start justify-between gap-2 rounded-xl border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/40 px-3.5 py-2.5 text-xs text-red-800 dark:text-red-300 sm:mx-5 shrink-0"
               >
-                <AlertCircle aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-red-600 dark:text-red-400" />
-                <p>{error}</p>
+                <div className="flex items-start gap-2">
+                  <AlertCircle aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-red-600 dark:text-red-400" />
+                  <p>{error}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setError('')}
+                  className="text-red-500 hover:text-red-700 cursor-pointer shrink-0"
+                  aria-label="Đóng thông báo lỗi"
+                >
+                  <X className="size-3.5" />
+                </button>
               </div>
             )}
 
-            {/* ── KHU VỰC NHẬP LIỆU CÂU HỎI ── */}
-            <form onSubmit={handleSubmit} className="border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0B1628] p-3 sm:p-4 shrink-0">
-              {/* Chip hiển thị ngữ cảnh câu hỏi đang chọn */}
-              {selectedQuestion && (
-                <div className="mb-2 flex items-center justify-between rounded-lg bg-blue-50 dark:bg-blue-950/60 px-2.5 py-1 text-xs text-blue-800 dark:text-blue-300 border border-blue-200 dark:border-blue-900">
-                  <span className="truncate">
-                    Đang thảo luận: <strong>Câu {selectedQuestion.questionNumber}</strong> · {stripLeadingQuestionPrefix(selectedQuestion.questionText).slice(0, 45)}...
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedQuestion(null)}
-                    className="ml-1 text-blue-600 hover:text-blue-800 dark:text-blue-400"
-                    title="Bỏ ghim câu này"
-                  >
-                    <X className="size-3" />
-                  </button>
-                </div>
-              )}
-
-              <label htmlFor={`tutor-message-${attemptId}`} className="sr-only">
-                Nhập câu hỏi cho gia sư AI
-              </label>
-              <div className="flex items-end gap-2 rounded-2xl border border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-[#162235] p-2 focus-within:border-blue-600 focus-within:ring-2 focus-within:ring-blue-600/15">
-                <textarea
-                  id={`tutor-message-${attemptId}`}
-                  ref={inputRef}
-                  value={draft}
-                  onChange={(event) => setDraft(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter' && !event.shiftKey) {
-                      event.preventDefault();
-                      event.currentTarget.form?.requestSubmit();
-                    }
-                  }}
-                  spellCheck={false}
-                  maxLength={2000}
-                  rows={2}
-                  disabled={!conversationId || isLoadingHistory || isSending}
-                  placeholder={
-                    selectedQuestion
-                      ? `Hỏi bất kỳ điều gì về Câu ${selectedQuestion.questionNumber}...`
-                      : 'Hỏi gia sư AI về bài làm (ví dụ: giải thích câu 2 giúp mình)...'
-                  }
-                  className="max-h-32 min-h-11 flex-1 resize-y bg-transparent px-2 py-1 text-xs sm:text-sm leading-relaxed !text-slate-900 dark:!text-white caret-blue-600 dark:caret-amber-400 outline-none placeholder:text-slate-400 disabled:opacity-60"
-                />
-                <button
-                  type="submit"
-                  disabled={!draft.trim() || !conversationId || isLoadingHistory || isSending}
-                  aria-label="Gửi câu hỏi"
-                  className="grid size-9 shrink-0 place-items-center rounded-xl bg-blue-600 hover:bg-blue-700 text-white transition disabled:cursor-not-allowed disabled:bg-slate-300 dark:disabled:bg-slate-700 disabled:text-slate-400 cursor-pointer shadow-xs"
-                >
-                  {isSending ? (
-                    <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
-                  ) : (
-                    <Send aria-hidden="true" className="size-4" />
-                  )}
-                </button>
-              </div>
-              <p className="mt-1.5 text-[10px] text-slate-400 text-center">
-                Enter để gửi · Shift + Enter để xuống dòng
-              </p>
-            </form>
+            {/* ── BỘ NHẬP LIỆU DÙNG CHUNG CÓ GỬI ẢNH (VISION AI) ── */}
+            <div className="border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0B1628] p-3 sm:p-3.5 shrink-0">
+              <ChatComposer
+                value={draft}
+                onChange={setDraft}
+                images={images}
+                onImagesChange={setImages}
+                onSubmit={handleComposerSubmit}
+                disabled={!conversationId || isLoadingHistory}
+                isLoading={isSending}
+                maxLength={2500}
+                textareaId={`tutor-message-${attemptId}`}
+                variant="compact"
+                accent="blue"
+                autoFocus={isOpen}
+                onPreviewImage={(img) => setLightboxImage(img)}
+                placeholder={
+                  selectedQuestion
+                    ? `Hỏi về Câu ${selectedQuestion.questionNumber} hoặc gửi/dán ảnh bài làm để AI phân tích...`
+                    : 'Hỏi bất kỳ điều gì hoặc gửi/dán ảnh bài làm để AI phân tích...'
+                }
+                topSlot={
+                  selectedQuestion ? (
+                    <div className="mb-2 flex items-center justify-between gap-2 rounded-lg bg-blue-50 dark:bg-blue-950/60 px-2.5 py-1 text-xs text-blue-800 dark:text-blue-300 border border-blue-200 dark:border-blue-900">
+                      <span className="truncate">
+                        Đang thảo luận: <strong>Câu {selectedQuestion.questionNumber}</strong> ·{' '}
+                        {stripLeadingQuestionPrefix(selectedQuestion.questionText).slice(0, 48)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedQuestion(null)}
+                        className="text-blue-600 hover:text-blue-800 dark:text-blue-400 cursor-pointer shrink-0"
+                        title="Bỏ ghim câu này"
+                      >
+                        <X className="size-3.5" />
+                      </button>
+                    </div>
+                  ) : null
+                }
+              />
+            </div>
           </section>
         </div>
       )}
+
+      {/* Modal phóng to ảnh đính kèm */}
+      <ImageLightboxModal image={lightboxImage} onClose={() => setLightboxImage(null)} />
     </>
   );
 }

@@ -1,9 +1,22 @@
 import { NextResponse } from 'next/server';
-import { callAiChatStream } from '@/lib/ai-provider';
+import {
+  AiRateLimitError,
+  callAiChatStream,
+  sanitizeImageAttachments,
+  type AiChatMessage,
+} from '@/lib/ai-provider';
 import { authorizeReleasedAttempt, ExamTutorError } from '@/lib/ai-exam-tutor';
-import { getStudentAttemptReviewData } from '@/lib/student-exam-review';
+import { getStudentAttemptReviewData, type AttemptReviewQuestion } from '@/lib/student-exam-review';
 import { getRepo } from '@/lib/db/data-source';
 import { AiTutorConversationSchema, AiTutorMessageSchema } from '@/lib/db/entities';
+import {
+  buildExamContextPrompt,
+  buildVisionSystemPromptAddition,
+  detectReferencedQuestionNumbers,
+  type ExamContextPayload,
+  type ExamContextQuestion,
+} from '@/lib/exam-tutor-context';
+import { DEFAULT_IMAGE_ONLY_PROMPT } from '@/lib/chat-attachments';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -15,11 +28,11 @@ type TutorMessage = {
   content: string;
 };
 
-const MAX_MESSAGE_LENGTH = 2000;
-const MAX_HISTORY_MESSAGES = 24;
+const MAX_MESSAGE_LENGTH = 2500;
+const MAX_HISTORY_MESSAGES = 6;
 
-function jsonError(message: string, status: number) {
-  return NextResponse.json({ error: message }, { status });
+function jsonError(message: string, status: number, extra?: Record<string, unknown>) {
+  return NextResponse.json({ error: message, ...(extra || {}) }, { status });
 }
 
 async function parseRequest(request: Request): Promise<unknown> {
@@ -35,9 +48,55 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function isUniqueConstraintError(err: unknown): boolean {
-  const num = (err as { number?: number; driverError?: { number?: number } })?.number
-    ?? (err as { driverError?: { number?: number } })?.driverError?.number;
+  const num =
+    (err as { number?: number; driverError?: { number?: number } })?.number ??
+    (err as { driverError?: { number?: number } })?.driverError?.number;
   return num === 2627 || num === 2601;
+}
+
+function mapReviewQuestionToContext(
+  q: AttemptReviewQuestion,
+  isAllowedViewAnswers: boolean,
+): ExamContextQuestion {
+  const options = q.options.map((opt) => `${opt.displayKey || opt.key}. ${opt.text}`);
+  let studentAnswer = 'Bỏ trống';
+
+  if (q.questionType === 'multiple_choice') {
+    if (q.studentOption) {
+      const matchedOpt = q.options.find((o) => o.key === q.studentOption);
+      const labelKey = matchedOpt?.displayKey || q.studentOption;
+      studentAnswer = matchedOpt ? `${labelKey}. ${matchedOpt.text}` : labelKey;
+    }
+  } else if (q.studentText && q.studentText.trim()) {
+    studentAnswer = q.studentText.trim();
+  }
+
+  const base: ExamContextQuestion = {
+    questionNumber: q.questionNumber,
+    type: q.questionType,
+    content: q.questionText,
+    options: q.questionType === 'multiple_choice' ? options : undefined,
+    studentAnswer,
+  };
+
+  if (isAllowedViewAnswers) {
+    if (q.questionType === 'multiple_choice') {
+      const matchedCorrect = q.correctOption
+        ? q.options.find((o) => o.key === q.correctOption)
+        : undefined;
+      const correctLabel = matchedCorrect?.displayKey || q.correctOption;
+      base.correctAnswer = matchedCorrect
+        ? `${correctLabel}. ${matchedCorrect.text}`
+        : correctLabel || null;
+    } else {
+      base.correctAnswer = q.modelAnswer || q.rubric || null;
+      base.sampleAnswer = q.modelAnswer || null;
+    }
+    base.isCorrect = q.isCorrect ?? null;
+    base.explanation = q.explanation || q.teacherFeedback || null;
+  }
+
+  return base;
 }
 
 export async function POST(request: Request) {
@@ -104,6 +163,8 @@ export async function POST(request: Request) {
 
       return NextResponse.json({
         conversationId: conversation.id,
+        examTitle: reviewData?.examTitle ?? examTitle,
+        subjectName: reviewData?.subjectName ?? 'Môn học',
         messages: messages.map((m) => ({
           id: m.id,
           sender: m.sender,
@@ -123,15 +184,19 @@ export async function POST(request: Request) {
       });
     }
 
+    const validImages = sanitizeImageAttachments(body.images);
+    const rawContent = typeof body.content === 'string' ? body.content.trim() : '';
+
     if (
       typeof body.conversationId !== 'string' ||
       !/^[0-9a-f-]{36}$/i.test(body.conversationId) ||
-      typeof body.content !== 'string' ||
-      !body.content.trim() ||
-      body.content.length > MAX_MESSAGE_LENGTH
+      (!rawContent && validImages.length === 0) ||
+      rawContent.length > MAX_MESSAGE_LENGTH
     ) {
-      throw new ExamTutorError('Tin nhắn trống hoặc vượt quá 2.000 ký tự.', 400);
+      throw new ExamTutorError('Tin nhắn trống hoặc vượt quá 2.500 ký tự.', 400);
     }
+
+    const userText = rawContent || DEFAULT_IMAGE_ONLY_PROMPT;
 
     const conversation = await convRepo.findOne({
       where: {
@@ -155,74 +220,104 @@ export async function POST(request: Request) {
     const reviewData = reviewResult.status === 'success' ? reviewResult.data : null;
     const isAllowedViewAnswers = reviewData?.showAnswers ?? false;
 
-    const examQuestionsContext = (reviewData?.questions ?? []).map((q) => {
-      const base: Record<string, unknown> = {
-        cau: q.questionNumber,
-        loai: q.questionType,
-        de_bai: q.questionText,
-        cac_lua_chon: q.options.map((opt) => `${opt.key}. ${opt.text}`),
-        sinh_vien_tra_loi:
-          q.questionType === 'multiple_choice'
-            ? q.studentOption || 'Bỏ trống'
-            : q.studentText || 'Bỏ trống',
-      };
+    // Xây dựng `examContext` chính xác 100% từ dữ liệu Server DB (đảm bảo bảo mật tuyệt đối showAnswers)
+    const allContextQuestions: ExamContextQuestion[] = (reviewData?.questions ?? []).map((q) =>
+      mapReviewQuestionToContext(q, isAllowedViewAnswers),
+    );
+    const wrongContextQuestions = allContextQuestions.filter((q) => q.isCorrect === false);
 
-      if (isAllowedViewAnswers) {
-        base.dap_an_dung = q.questionType === 'multiple_choice' ? q.correctOption : q.modelAnswer;
-        base.dung_hay_sai = q.isCorrect ? 'Đúng' : 'Sai';
-        if (q.explanation) base.loi_giai = q.explanation;
-        if (q.teacherFeedback) base.nhan_xet_gv = q.teacherFeedback;
-      } else {
-        base.chinh_sach = 'ĐÁP ÁN ĐANG ĐƯỢC GIẢNG VIÊN KHÓA. KHÔNG ĐƯỢC NÓI KẾT QUẢ CUỐI CÙNG!';
+    // Xác định số câu hỏi đang được chọn (từ client `selectedQuestionNumber`, `examContext.selectedQuestion`, hoặc trích xuất từ câu hỏi user)
+    let targetQuestionNumber: number | null = null;
+    if (typeof body.selectedQuestionNumber === 'number' && Number.isFinite(body.selectedQuestionNumber)) {
+      targetQuestionNumber = body.selectedQuestionNumber;
+    } else if (
+      isRecord(body.examContext) &&
+      isRecord(body.examContext.selectedQuestion) &&
+      typeof body.examContext.selectedQuestion.questionNumber === 'number'
+    ) {
+      targetQuestionNumber = body.examContext.selectedQuestion.questionNumber;
+    } else {
+      const detected = detectReferencedQuestionNumbers(userText);
+      if (detected.length > 0) {
+        targetQuestionNumber = detected[0];
       }
+    }
 
-      return base;
-    });
+    const selectedContextQuestion =
+      targetQuestionNumber !== null
+        ? allContextQuestions.find((q) => q.questionNumber === targetQuestionNumber) ?? null
+        : null;
 
-    const context = JSON.stringify({
-      bai_thi: examTitle,
-      luot_thi: reviewData?.attemptNo ?? 1,
-      duoc_xem_dap_an: isAllowedViewAnswers,
-      danh_sach_cau_hoi: examQuestionsContext,
-    });
+    const serverExamContext: ExamContextPayload = {
+      examTitle: reviewData?.examTitle ?? examTitle,
+      subjectName: reviewData?.subjectName ?? 'Môn học',
+      showAnswersAfterSubmit: isAllowedViewAnswers,
+      selectedQuestion: selectedContextQuestion,
+      wrongQuestions: wrongContextQuestions,
+      allQuestionsSummary: allContextQuestions,
+    };
+
+    const { systemContextBlock, userFocusBlock } = buildExamContextPrompt(
+      serverExamContext,
+      userText,
+    );
+
+    // Lưu lịch sử sạch gọn của học sinh vào DB (không lưu base64 ảnh khổng lồ vào bảng SQL)
+    const persistedUserMessage =
+      validImages.length > 0
+        ? `${userText}\n[Người dùng đã gửi ${validImages.length} hình ảnh]`
+        : userText;
 
     await msgRepo.insert({
       conversation_id: conversation.id,
       sender: 'student',
-      content: body.content.trim(),
+      content: persistedUserMessage,
     });
 
     const systemPromptRules = isAllowedViewAnswers
       ? `Bạn là "Gia sư AI Chữa đề tận tâm" của Đại học Lạc Hồng.
 Bài thi này CHO PHÉP xem đáp án.
-Khi học sinh hỏi về một hoặc nhiều câu trong bài thi (ví dụ "giải thích câu 3", "tại sao câu 5 sai"):
-1. Đọc đúng nội dung câu hỏi đó trong NGỮ CẢNH BÀI THI bên dưới.
-2. Chỉ rõ đáp án đúng là gì và phân tích vì sao phương án học sinh chọn bị sai hoặc chưa tối ưu.
+Khi học sinh hỏi về một hoặc nhiều câu trong bài thi:
+1. Đọc đúng nguyên văn đề bài đã được cung cấp sẵn trong khối [NGỮ CẢNH BÀI THI ĐANG CHỮA] bên dưới.
+2. Chỉ rõ đáp án đúng là gì và phân tích vì sao phương án học sinh chọn bị sai hoặc chưa tối ưu (nếu học sinh bỏ trống, hãy hướng dẫn tư duy giải từ đầu).
 3. Hướng dẫn từng bước giải chi tiết, rõ ràng, đưa ra công thức và phương pháp ghi nhớ.
 4. QUY TẮC ĐỊNH DẠNG:
    - TUYỆT ĐỐI KHÔNG xuất bảng Markdown (|...|).
    - Trình bày chi tiết từng dòng, có khoảng cách giữa các ý.
-   - Giữ nguyên công thức toán bằng KaTeX: dùng $...$ cho công thức trong dòng và $$...$$ cho công thức riêng một dòng.`
+   - Bọc công thức toán bằng KaTeX chuẩn: $...$ trong dòng và $$...$$ riêng dòng.`
       : `Bạn là "Gia sư AI Hướng dẫn Ôn tập" của Đại học Lạc Hồng.
 QUY CHẾ BẢO MẬT PHÒNG THI ĐẶC BIỆT: Giảng viên ĐANG KHÓA ĐÁP ÁN của đề thi này để tránh lộ đề.
 1. TUYỆT ĐỐI KHÔNG tiết lộ đáp án đúng trực tiếp (không nói đáp án là A, B, C hay D, không đưa ra kết quả số cuối cùng).
-2. HÃY hướng dẫn phương pháp giải, định lý, công thức liên quan và gợi ý tư duy để sinh viên tự tìm ra đáp án.
-3. Đọc đúng nội dung câu hỏi học sinh đang hỏi dựa trên NGỮ CẢNH BÀI THI bên dưới.
-4. QUY TẮC ĐỊNH DẠNG:
+2. HÃY đọc đúng nguyên văn câu hỏi đã cung cấp sẵn trong khối [NGỮ CẢNH BÀI THI ĐANG CHỮA], sau đó hướng dẫn phương pháp giải, định lý, công thức liên quan và gợi ý tư duy để sinh viên tự tìm ra đáp án.
+3. QUY TẮC ĐỊNH DẠNG:
    - TUYỆT ĐỐI KHÔNG xuất bảng Markdown (|...|).
    - Trình bày chi tiết từng dòng, có khoảng cách giữa các ý.
-   - Giữ nguyên công thức toán bằng KaTeX: dùng $...$ cho công thức trong dòng và $$...$$ cho công thức riêng một dòng.`;
+   - Bọc công thức toán bằng KaTeX chuẩn: $...$ trong dòng và $$...$$ riêng dòng.`;
 
-    const messages = [
+    const fullSystemPrompt = [
+      systemPromptRules,
+      systemContextBlock,
+      ...(validImages.length > 0 ? [buildVisionSystemPromptAddition()] : []),
+    ].join('\n\n');
+
+    // Gắn trực tiếp khối ngữ cảnh câu hỏi đang chọn ngay trước câu hỏi cuối cùng của học sinh
+    // để đảm bảo 100% mọi cổng AI (kể cả model nhẹ / Free Gateway) đọc trúng đề bài và KHÔNG BAO GIỜ hỏi ngược lại đề!
+    const enrichedLatestUserMessage = `${userFocusBlock}\n\nYÊU CẦU CỦA HỌC SINH: ${userText}`;
+
+    const messages: AiChatMessage[] = [
       {
-        role: 'system' as const,
-        content: `${systemPromptRules}\n\nNGỮ CẢNH BÀI THI CỦA SINH VIÊN:\n${context}`,
+        role: 'system',
+        content: fullSystemPrompt,
       },
-      ...[...savedMessages].reverse().map((message) => ({
-        role: message.sender === 'assistant' ? ('assistant' as const) : ('user' as const),
+      ...[...savedMessages].reverse().map((message): AiChatMessage => ({
+        role: message.sender === 'assistant' ? 'assistant' : 'user',
         content: message.content,
       })),
-      { role: 'user' as const, content: body.content.trim() },
+      {
+        role: 'user',
+        content: enrichedLatestUserMessage,
+        ...(validImages.length > 0 ? { images: validImages } : {}),
+      },
     ];
 
     let completion;
@@ -230,12 +325,28 @@ QUY CHẾ BẢO MẬT PHÒNG THI ĐẶC BIỆT: Giảng viên ĐANG KHÓA ĐÁP 
       const streamRes = await callAiChatStream({
         temperature: 0.3,
         max_tokens: 4096,
+        requestTimeoutMs: validImages.length > 0 ? 18000 : 12000,
         messages,
       });
       completion = streamRes.stream;
     } catch (error) {
+      if (error instanceof AiRateLimitError) {
+        return jsonError(error.message, 429, { retryAfterSeconds: error.retryAfterSeconds });
+      }
       console.error('Failed to start AI exam tutor stream:', error);
-      throw new ExamTutorError('Không thể kết nối gia sư AI. Vui lòng thử lại.', 502);
+      const customVisionMsg =
+        validImages.length > 0 &&
+        error instanceof Error &&
+        error.message.includes('GEMINI_API_KEY')
+          ? error.message
+          : null;
+      throw new ExamTutorError(
+        customVisionMsg ||
+          (validImages.length > 0
+            ? 'Không thể phân tích hình ảnh qua cổng Vision AI lúc này. Vui lòng thử lại sau giây lát.'
+            : 'Không thể kết nối gia sư AI. Vui lòng thử lại.'),
+        502,
+      );
     }
 
     const iterator = completion[Symbol.asyncIterator]();
@@ -243,7 +354,7 @@ QUY CHẾ BẢO MẬT PHÒNG THI ĐẶC BIỆT: Giảng viên ĐANG KHÓA ĐÁP 
     try {
       firstChunk = await iterator.next();
     } catch (error) {
-      console.error('Groq exam tutor stream failed before first token:', error);
+      console.error('Exam tutor stream failed before first token:', error);
       throw new ExamTutorError('Gia sư AI chưa thể trả lời. Vui lòng thử lại.', 502);
     }
 
@@ -274,7 +385,7 @@ QUY CHẾ BẢO MẬT PHÒNG THI ĐẶC BIỆT: Giảng viên ĐANG KHÓA ĐÁP 
           }
 
           if (!fullReply.trim()) {
-            throw new Error('Groq returned an empty exam tutor response.');
+            throw new Error('AI returned an empty exam tutor response.');
           }
 
           const messageRepo = await getRepo(AiTutorMessageSchema);
@@ -286,7 +397,7 @@ QUY CHẾ BẢO MẬT PHÒNG THI ĐẶC BIỆT: Giảng viên ĐANG KHÓA ĐÁP 
 
           controller.close();
         } catch (error) {
-          console.error('Groq exam tutor stream failed:', error);
+          console.error('Exam tutor stream failed:', error);
           controller.error(error instanceof Error ? error : new Error('Gia sư AI gặp lỗi.'));
         }
       },

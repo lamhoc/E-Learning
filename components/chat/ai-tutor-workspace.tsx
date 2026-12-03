@@ -1,18 +1,25 @@
 'use client';
 
-import { FormEvent, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   Bot,
   Check,
   Copy,
   RotateCcw,
-  Send,
   Sparkles,
   User,
 } from 'lucide-react';
 import { NotificationBell } from '@/components/layout/notification-bell';
 import { ChatMessageRenderer } from '@/components/chat/ChatMessageRenderer';
+import { ChatComposer } from '@/components/chat/ChatComposer';
+import { ImageLightboxModal } from '@/components/chat/ImageLightboxModal';
+import {
+  DEFAULT_IMAGE_ONLY_PROMPT,
+  toApiImagePayloads,
+  type ApiImagePayload,
+  type ChatImageAttachment,
+} from '@/lib/chat-attachments';
 
 export type TutorSuggestion = {
   icon: string;
@@ -24,6 +31,7 @@ type UiChatMessage = {
   id: string;
   role: 'user' | 'assistant';
   content: string;
+  images?: ChatImageAttachment[];
   isError?: boolean;
   isTruncated?: boolean;
   retryAtMs?: number;
@@ -32,6 +40,7 @@ type UiChatMessage = {
 type ApiChatMessage = {
   role: 'user' | 'assistant';
   content: string;
+  images?: ApiImagePayload[];
 };
 
 type AiTutorWorkspaceProps = {
@@ -51,19 +60,45 @@ function createMessageId(): string {
 /**
  * Chuẩn hóa danh sách tin nhắn gửi lên `/api/chat`:
  * - Loại bỏ toàn bộ tin nhắn lỗi (`isError`) và tin rỗng
- * - Chỉ gửi tối đa 8 tin nhắn gần nhất
- * - Luôn đảm bảo tin đầu tiên là `role: 'user'` và chỉ chứa `{ role, content }` thuần túy
+ * - Chỉ gửi tối đa 8 tin nhắn gần nhất và luôn bắt đầu bằng `role: 'user'`
+ * - Chỉ giữ `images` base64 cho tin nhắn `user` cuối cùng; các lượt trước thay bằng nhãn `[Người dùng đã gửi N hình ảnh]` để tránh phình payload / 429
  */
 function buildCleanApiPayload(list: UiChatMessage[]): ApiChatMessage[] {
-  const cleaned: ApiChatMessage[] = list
-    .filter((m) => !m.isError && m.content.trim().length > 0)
-    .map((m) => ({ role: m.role, content: m.content.trim() }));
+  const validList = list.filter(
+    (m) => !m.isError && (m.content.trim().length > 0 || (m.images && m.images.length > 0)),
+  );
 
-  let sliced = cleaned.slice(-8);
+  let sliced = validList.slice(-8);
   while (sliced.length > 0 && sliced[0].role === 'assistant') {
     sliced = sliced.slice(1);
   }
-  return sliced;
+
+  const lastIndex = sliced.length - 1;
+  return sliced.map((m, idx): ApiChatMessage => {
+    const baseText = m.content.trim() || DEFAULT_IMAGE_ONLY_PROMPT;
+    const hasImgs = m.role === 'user' && Array.isArray(m.images) && m.images.length > 0;
+
+    if (hasImgs && idx === lastIndex) {
+      return {
+        role: 'user',
+        content: baseText,
+        images: toApiImagePayloads(m.images),
+      };
+    }
+
+    if (hasImgs && idx !== lastIndex) {
+      const tag = `[Người dùng đã gửi ${m.images!.length} hình ảnh]`;
+      return {
+        role: 'user',
+        content: baseText.includes('[Người dùng đã gửi') ? baseText : `${baseText}\n${tag}`,
+      };
+    }
+
+    return {
+      role: m.role,
+      content: baseText,
+    };
+  });
 }
 
 export function AiTutorWorkspace({
@@ -78,6 +113,8 @@ export function AiTutorWorkspace({
   // Mảng messages CHỈ chứa tin nhắn hội thoại thực tế (tách hoàn toàn lời chào khỏi mảng gửi lên API)
   const [messages, setMessages] = useState<UiChatMessage[]>([]);
   const [input, setInput] = useState('');
+  const [images, setImages] = useState<ChatImageAttachment[]>([]);
+  const [lightboxImage, setLightboxImage] = useState<{ dataUrl: string; name?: string } | null>(null);
   const [loading, setLoading] = useState(false);
   const [displayName, setDisplayName] = useState(defaultDisplayName);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -85,7 +122,7 @@ export function AiTutorWorkspace({
   const [countdownNowMs, setCountdownNowMs] = useState<number>(0);
 
   const hasActiveCooldown = messages.some(
-    (m) => m.isError && m.retryAtMs && m.retryAtMs > countdownNowMs
+    (m) => m.isError && m.retryAtMs && m.retryAtMs > countdownNowMs,
   );
 
   useEffect(() => {
@@ -97,7 +134,6 @@ export function AiTutorWorkspace({
   }, [hasActiveCooldown]);
 
   const bottomRef = useRef<HTMLDivElement>(null);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
   const inFlightRef = useRef(false);
 
   // Nạp tên người dùng hiển thị trên màn hình chào
@@ -119,22 +155,10 @@ export function AiTutorWorkspace({
     };
   }, []);
 
-  // Tự động focus vào ô nhập liệu khi vào trang
-  useEffect(() => {
-    textareaRef.current?.focus();
-  }, []);
-
   // Tự động cuộn xuống tin nhắn mới nhất
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, loading]);
-
-  // Tự động co giãn textarea khi gõ nhiều dòng
-  const handleInputChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
-    setInput(e.target.value);
-    e.target.style.height = 'auto';
-    e.target.style.height = `${Math.min(e.target.scrollHeight, 140)}px`;
-  };
 
   async function executeChat(chatHistory: UiChatMessage[]) {
     if (inFlightRef.current) return;
@@ -143,10 +167,16 @@ export function AiTutorWorkspace({
 
     try {
       const payloadMessages = buildCleanApiPayload(chatHistory);
+      const lastMsg = payloadMessages[payloadMessages.length - 1];
+      const latestImages = lastMsg?.role === 'user' ? lastMsg.images : undefined;
+
       const response = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ messages: payloadMessages }),
+        body: JSON.stringify({
+          messages: payloadMessages,
+          ...(latestImages && latestImages.length > 0 ? { images: latestImages } : {}),
+        }),
       });
 
       const data = (await response.json().catch(() => ({}))) as {
@@ -201,33 +231,40 @@ export function AiTutorWorkspace({
     } finally {
       inFlightRef.current = false;
       setLoading(false);
-      window.setTimeout(() => textareaRef.current?.focus(), 50);
     }
   }
 
-  async function sendContent(contentToSend: string) {
-    const content = contentToSend.trim();
-    if (!content || loading || continuingId !== null || inFlightRef.current) return;
+  async function sendContent(
+    contentToSend: string,
+    attachedImages: ChatImageAttachment[] = [],
+  ) {
+    const rawText = contentToSend.trim();
+    const hasImages = attachedImages.length > 0;
+    if ((!rawText && !hasImages) || loading || continuingId !== null || inFlightRef.current) return;
+
+    const content = rawText || DEFAULT_IMAGE_ONLY_PROMPT;
 
     // Lọc bỏ mọi bong bóng lỗi cũ trước khi thêm câu hỏi mới
     const cleanCurrent = messages.filter((m) => !m.isError);
     const nextMessages: UiChatMessage[] = [
       ...cleanCurrent,
-      { id: createMessageId(), role: 'user', content },
+      {
+        id: createMessageId(),
+        role: 'user',
+        content,
+        ...(hasImages ? { images: attachedImages } : {}),
+      },
     ];
 
     setMessages(nextMessages);
     setInput('');
-    if (textareaRef.current) {
-      textareaRef.current.style.height = 'auto';
-    }
+    setImages([]);
 
     await executeChat(nextMessages);
   }
 
-  function sendMessage(event?: FormEvent<HTMLFormElement>) {
-    event?.preventDefault();
-    void sendContent(input);
+  function handleComposerSubmit() {
+    void sendContent(input, images);
   }
 
   async function retryLastMessage() {
@@ -235,7 +272,7 @@ export function AiTutorWorkspace({
     const lastUserIndex = messages.map((m) => m.role).lastIndexOf('user');
     if (lastUserIndex === -1) return;
 
-    // Xóa bong bóng lỗi cũ, giữ nguyên tin nhắn user cuối cùng (không tạo tin trùng lặp)
+    // Xóa bong bóng lỗi cũ, giữ nguyên tin nhắn user cuối cùng (bao gồm cả ảnh đính kèm nếu có)
     const cleanHistory = messages.slice(0, lastUserIndex + 1).filter((m) => !m.isError);
     setMessages(cleanHistory);
     await executeChat(cleanHistory);
@@ -245,11 +282,8 @@ export function AiTutorWorkspace({
     if (loading || continuingId !== null) return;
     setMessages([]);
     setInput('');
+    setImages([]);
     setCopiedId(null);
-    if (textareaRef.current) {
-      textareaRef.current.style.height = 'auto';
-      textareaRef.current.focus();
-    }
   }
 
   const handleCopyMessage = async (text: string, id: string) => {
@@ -293,8 +327,8 @@ export function AiTutorWorkspace({
         cur.map((m) =>
           m.id === msg.id
             ? { ...m, content: data.reply!, isTruncated: Boolean(data.isTruncated) }
-            : m
-        )
+            : m,
+        ),
       );
     } catch (err) {
       console.warn('Lỗi khi tiếp tục viết:', err);
@@ -348,8 +382,8 @@ export function AiTutorWorkspace({
         </header>
 
         {/* Vùng hội thoại */}
-        <div className="flex-1 flex flex-col overflow-hidden bg-[#f8faf8] dark:bg-[#09111E]">
-          <div className="flex-1 overflow-y-auto px-3.5 py-6 sm:px-6">
+        <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-[#f8faf8] dark:bg-[#09111E]">
+          <div className="flex-1 min-h-0 overflow-y-auto px-3.5 py-6 sm:px-6">
             <div className="mx-auto flex max-w-3xl flex-col gap-5 min-h-full">
               {/* MÀN HÌNH CHỜ / LỜI CHÀO MỞ ĐẦU (Tách hoàn toàn khỏi mảng messages) */}
               {isInitialState && (
@@ -404,8 +438,8 @@ export function AiTutorWorkspace({
                         msg.role === 'user'
                           ? 'bg-[#17372e] dark:bg-emerald-950 text-[#c9ed99] dark:text-emerald-300'
                           : msg.isError
-                          ? 'bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300'
-                          : 'bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-300'
+                            ? 'bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300'
+                            : 'bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-300'
                       }`}
                     >
                       {msg.role === 'user' ? (
@@ -424,10 +458,34 @@ export function AiTutorWorkspace({
                           msg.role === 'user'
                             ? 'rounded-tr-sm bg-[#17372e] text-white shadow-2xs'
                             : msg.isError
-                            ? 'rounded-tl-sm border border-rose-200 dark:border-rose-800/70 bg-rose-50 dark:bg-rose-950/35 text-rose-900 dark:text-rose-200 shadow-2xs'
-                            : 'rounded-tl-sm border border-[#d9e3dc] dark:border-slate-800 bg-white dark:bg-[#111C2D] text-slate-800 dark:text-slate-100 shadow-2xs'
+                              ? 'rounded-tl-sm border border-rose-200 dark:border-rose-800/70 bg-rose-50 dark:bg-rose-950/35 text-rose-900 dark:text-rose-200 shadow-2xs'
+                              : 'rounded-tl-sm border border-[#d9e3dc] dark:border-slate-800 bg-white dark:bg-[#111C2D] text-slate-800 dark:text-slate-100 shadow-2xs'
                         }`}
                       >
+                        {/* Hiển thị ảnh đã gửi trong bong bóng user (bấm để phóng to) */}
+                        {msg.role === 'user' && msg.images && msg.images.length > 0 && (
+                          <div className="mb-2 flex flex-wrap gap-2">
+                            {msg.images.map((img) => (
+                              <button
+                                key={img.id}
+                                type="button"
+                                onClick={() =>
+                                  setLightboxImage({ dataUrl: img.dataUrl, name: img.name })
+                                }
+                                className="overflow-hidden rounded-xl border border-white/25 cursor-zoom-in transition hover:opacity-95"
+                                title="Bấm để xem ảnh phóng to"
+                              >
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img
+                                  src={img.dataUrl}
+                                  alt={img.name}
+                                  className="max-h-48 max-w-[220px] rounded-xl object-cover bg-white"
+                                />
+                              </button>
+                            ))}
+                          </div>
+                        )}
+
                         {msg.role === 'assistant' && !msg.isError ? (
                           <ChatMessageRenderer content={msg.content} />
                         ) : msg.isError ? (
@@ -486,29 +544,31 @@ export function AiTutorWorkspace({
                       )}
 
                       {/* Nút Thử gửi lại khi gặp lỗi mạng hoặc giới hạn tần suất */}
-                      {msg.role === 'assistant' && msg.isError && (() => {
-                        const remainingSec =
-                          msg.retryAtMs && msg.retryAtMs > countdownNowMs
-                            ? Math.ceil((msg.retryAtMs - countdownNowMs) / 1000)
-                            : 0;
-                        return (
-                          <div className="mt-2 flex items-center justify-start">
-                            <button
-                              type="button"
-                              onClick={() => void retryLastMessage()}
-                              disabled={isBusy}
-                              className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold px-3 py-1.5 shadow-2xs transition cursor-pointer disabled:opacity-50"
-                            >
-                              <RotateCcw className="size-3.5" />
-                              <span>
-                                {remainingSec > 0
-                                  ? `🔄 Thử gửi lại (khuyến nghị sau ${remainingSec}s)`
-                                  : '🔄 Thử gửi lại'}
-                              </span>
-                            </button>
-                          </div>
-                        );
-                      })()}
+                      {msg.role === 'assistant' &&
+                        msg.isError &&
+                        (() => {
+                          const remainingSec =
+                            msg.retryAtMs && msg.retryAtMs > countdownNowMs
+                              ? Math.ceil((msg.retryAtMs - countdownNowMs) / 1000)
+                              : 0;
+                          return (
+                            <div className="mt-2 flex items-center justify-start">
+                              <button
+                                type="button"
+                                onClick={() => void retryLastMessage()}
+                                disabled={isBusy}
+                                className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold px-3 py-1.5 shadow-2xs transition cursor-pointer disabled:opacity-50"
+                              >
+                                <RotateCcw className="size-3.5" />
+                                <span>
+                                  {remainingSec > 0
+                                    ? `🔄 Thử gửi lại (khuyến nghị sau ${remainingSec}s)`
+                                    : '🔄 Thử gửi lại'}
+                                </span>
+                              </button>
+                            </div>
+                          );
+                        })()}
                     </div>
                   </div>
                 ))}
@@ -536,54 +596,31 @@ export function AiTutorWorkspace({
             </div>
           </div>
 
-          {/* Thanh nhập liệu cố định ở đáy */}
-          <footer className="shrink-0 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0B1628] px-3.5 py-3.5 sm:px-6 sm:py-4">
-            <form onSubmit={sendMessage} className="mx-auto max-w-3xl">
-              <div className="flex items-end gap-2 rounded-2xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#111C2D] p-2 focus-within:border-blue-600 dark:focus-within:border-emerald-400 focus-within:ring-2 focus-within:ring-blue-500/20 dark:focus-within:ring-emerald-500/20 transition-all shadow-2xs">
-                <textarea
-                  ref={textareaRef}
-                  id="chat-input"
-                  value={input}
-                  onChange={handleInputChange}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && !e.shiftKey) {
-                      e.preventDefault();
-                      if (!isBusy && input.trim()) {
-                        e.currentTarget.form?.requestSubmit();
-                      }
-                    }
-                  }}
-                  spellCheck={false}
-                  placeholder={placeholder}
-                  rows={1}
-                  maxLength={4000}
-                  className="flex-1 resize-none bg-transparent px-2 py-1.5 text-base sm:text-sm text-slate-900 dark:text-white caret-blue-600 dark:caret-emerald-400 placeholder:text-slate-400 dark:placeholder:text-slate-500 outline-none"
-                  style={{ maxHeight: '140px', overflowY: 'auto' }}
-                />
-                <button
-                  type="submit"
-                  disabled={isBusy || !input.trim()}
-                  aria-label="Gửi tin nhắn"
-                  className="grid size-9 shrink-0 place-items-center rounded-xl bg-blue-600 dark:bg-emerald-600 text-white shadow-2xs transition hover:bg-blue-700 dark:hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
-                >
-                  <Send className="size-4" />
-                </button>
-              </div>
-              <p className="mt-2 text-center text-[11px] text-slate-500 dark:text-slate-400">
-                Nhấn{' '}
-                <kbd className="px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-800 text-slate-800 dark:text-slate-100 border border-slate-300 dark:border-slate-700 font-mono text-[11px] font-semibold">
-                  Enter
-                </kbd>{' '}
-                để gửi ·{' '}
-                <kbd className="px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-800 text-slate-800 dark:text-slate-100 border border-slate-300 dark:border-slate-700 font-mono text-[11px] font-semibold">
-                  Shift + Enter
-                </kbd>{' '}
-                để xuống dòng
-              </p>
-            </form>
+          {/* Thanh nhập liệu dùng chung hỗ trợ gửi/chụp/dán ảnh Vision AI */}
+          <footer className="shrink-0 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0B1628] px-3.5 py-3 sm:px-6 sm:py-3.5">
+            <div className="mx-auto max-w-3xl">
+              <ChatComposer
+                value={input}
+                onChange={setInput}
+                images={images}
+                onImagesChange={setImages}
+                onSubmit={handleComposerSubmit}
+                disabled={continuingId !== null}
+                isLoading={loading}
+                placeholder={placeholder}
+                maxLength={4000}
+                textareaId={`chat-input-${role}`}
+                accent="emerald"
+                autoFocus
+                onPreviewImage={(img) => setLightboxImage(img)}
+              />
+            </div>
           </footer>
         </div>
       </div>
+
+      {/* Modal phóng to ảnh đính kèm */}
+      <ImageLightboxModal image={lightboxImage} onClose={() => setLightboxImage(null)} />
     </div>
   );
 }

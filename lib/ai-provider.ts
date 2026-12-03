@@ -5,10 +5,18 @@ import {
   mergeContinuation,
   buildContinuationPrompt,
 } from './ai-continuation';
+import {
+  DEFAULT_IMAGE_ONLY_PROMPT,
+  MAX_IMAGES_PER_MESSAGE,
+  type ApiImagePayload,
+} from './chat-attachments';
+
+export type AiImageInput = ApiImagePayload;
 
 export type AiChatMessage = {
   role: 'system' | 'user' | 'assistant';
   content: string;
+  images?: AiImageInput[];
 };
 
 export type AiGatewayName = 'gemini' | 'groq' | 'free';
@@ -74,15 +82,68 @@ const DEFAULT_GEMINI_CANDIDATE_MODELS: string[] = [
   'gemini-2.0-flash',
 ];
 
+// Danh sách model Đa phương thức (Vision Multimodal) — TUYỆT ĐỐI KHÔNG trộn model text-only
+const VISION_GEMINI_CANDIDATE_MODELS: string[] = [
+  'gemini-2.5-flash',
+  'gemini-2.0-flash',
+];
+
+const VISION_GROQ_CANDIDATE_MODELS: string[] = [
+  'meta-llama/llama-4-scout-17b-16e-instruct',
+  'meta-llama/llama-4-maverick-17b-128e-instruct',
+];
+
 // Trần max_tokens an toàn riêng cho từng model (tránh lỗi 400 max_tokens exceeds limit & 429 TPM)
 const MODEL_SAFE_MAX_TOKENS: Record<string, number> = {
   'gemini-2.5-flash': 4096,
   'gemini-2.0-flash': 4096,
   'llama-3.3-70b-versatile': 4096,
   'meta-llama/llama-4-scout-17b-16e-instruct': 4096,
+  'meta-llama/llama-4-maverick-17b-128e-instruct': 4096,
   'qwen/qwen3-32b': 4096,
   'llama-3.1-8b-instant': 2048,
 };
+
+const DATA_URL_IMAGE_RE = /^data:(image\/(?:png|jpeg|jpg|webp|gif));base64,([A-Za-z0-9+/=\r\n]+)$/i;
+const MAX_SINGLE_IMAGE_BASE64_CHARS = 3_500_000; // ~2.5MB
+
+/**
+ * Chuẩn hóa & kiểm duyệt mảng ảnh đính kèm trước khi đưa vào lõi Vision AI.
+ */
+export function sanitizeImageAttachments(raw: unknown): AiImageInput[] {
+  if (!Array.isArray(raw) || raw.length === 0) return [];
+  const valid: AiImageInput[] = [];
+
+  for (const item of raw) {
+    if (valid.length >= MAX_IMAGES_PER_MESSAGE) break;
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Record<string, unknown>;
+    const dataUrl = typeof obj.dataUrl === 'string' ? obj.dataUrl.trim() : '';
+    if (!dataUrl || dataUrl.length > MAX_SINGLE_IMAGE_BASE64_CHARS) continue;
+
+    const match = DATA_URL_IMAGE_RE.exec(dataUrl);
+    if (!match) continue;
+
+    const detectedMime = match[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : match[1].toLowerCase();
+    const rawBase64 = match[2].replace(/\s+/g, '');
+    if (!rawBase64) continue;
+
+    const cleanDataUrl = `data:${detectedMime};base64,${rawBase64}`;
+    const name = typeof obj.name === 'string' && obj.name.trim() ? obj.name.trim().slice(0, 120) : undefined;
+
+    valid.push({
+      dataUrl: cleanDataUrl,
+      mimeType: detectedMime,
+      name,
+    });
+  }
+
+  return valid;
+}
+
+export function hasVisionImages(messages: AiChatMessage[]): boolean {
+  return messages.some((m) => m.role === 'user' && Array.isArray(m.images) && m.images.length > 0);
+}
 
 /**
  * Tính mức max_tokens an toàn tương thích từng model.
@@ -142,27 +203,14 @@ function sleep(ms: number): Promise<void> {
  * 4. Cắt trượt thông minh (Sliding Window): Chỉ gửi tối đa 10 tin nhắn gần nhất và không vượt quá ~12.000 ký tự (chống 429 TPM)
  */
 export function sanitizeChatHistory(
-  rawMessages: Array<{ role: string; content?: string | null }>
+  rawMessages: Array<{ role: string; content?: string | null; images?: unknown }>
 ): AiChatMessage[] {
   if (!Array.isArray(rawMessages) || rawMessages.length === 0) return [];
 
-  // Bước 1: Lọc bỏ tin rỗng và tin nhắn lỗi
+  // Bước 1: Lọc bỏ tin rỗng và tin nhắn lỗi (nhưng giữ lại tin có đính kèm ảnh hợp lệ)
   const cleanedList: AiChatMessage[] = [];
   for (const m of rawMessages) {
-    if (!m || typeof m.content !== 'string') continue;
-    const trimmed = m.content.trim();
-    if (!trimmed) continue;
-
-    // Loại bỏ tin nhắn lỗi kết nối hoặc thông báo lỗi từ hệ thống
-    if (
-      trimmed.startsWith('⚠️') ||
-      trimmed.startsWith('Lỗi kết nối:') ||
-      trimmed.includes('Hiện không thể kết nối tới máy chủ AI') ||
-      trimmed.includes('Failed to fetch')
-    ) {
-      continue;
-    }
-
+    if (!m) continue;
     const role =
       m.role === 'system'
         ? 'system'
@@ -170,7 +218,27 @@ export function sanitizeChatHistory(
         ? 'assistant'
         : 'user';
 
-    cleanedList.push({ role, content: trimmed });
+    const validImages = role === 'user' ? sanitizeImageAttachments(m.images) : [];
+    const rawText = typeof m.content === 'string' ? m.content.trim() : '';
+    const trimmed = rawText || (validImages.length > 0 ? DEFAULT_IMAGE_ONLY_PROMPT : '');
+    if (!trimmed) continue;
+
+    // Loại bỏ tin nhắn lỗi kết nối hoặc thông báo lỗi từ hệ thống
+    if (
+      validImages.length === 0 &&
+      (trimmed.startsWith('⚠️') ||
+        trimmed.startsWith('Lỗi kết nối:') ||
+        trimmed.includes('Hiện không thể kết nối tới máy chủ AI') ||
+        trimmed.includes('Failed to fetch'))
+    ) {
+      continue;
+    }
+
+    cleanedList.push({
+      role,
+      content: trimmed,
+      ...(validImages.length > 0 ? { images: validImages } : {}),
+    });
   }
 
   if (cleanedList.length === 0) return [];
@@ -199,8 +267,15 @@ export function sanitizeChatHistory(
     const last = merged[merged.length - 1];
     if (last && last.role === m.role) {
       last.content = `${last.content}\n\n${m.content}`;
+      if (m.images && m.images.length > 0) {
+        last.images = [...(last.images || []), ...m.images].slice(-MAX_IMAGES_PER_MESSAGE);
+      }
     } else {
-      merged.push({ role: m.role, content: m.content });
+      merged.push({
+        role: m.role,
+        content: m.content,
+        ...(m.images && m.images.length > 0 ? { images: m.images } : {}),
+      });
     }
   }
 
@@ -212,7 +287,20 @@ export function sanitizeChatHistory(
     windowed = windowed.slice(1);
   }
 
-  // Bước 5: Giới hạn tổng ký tự dưới 8.000 ký tự để không vượt Token-Per-Minute (TPM) của Groq
+  // Bước 5: Chỉ giữ base64 ảnh cho tin nhắn 'user' cuối cùng; các lượt cũ thay bằng nhãn văn bản ngắn
+  const lastIdx = windowed.length - 1;
+  windowed = windowed.map((m, idx) => {
+    if (idx !== lastIdx && m.images && m.images.length > 0) {
+      const imgTag = `[Người dùng đã gửi ${m.images.length} hình ảnh]`;
+      const nextContent = m.content.includes('[Người dùng đã gửi')
+        ? m.content
+        : `${m.content}\n${imgTag}`;
+      return { role: m.role, content: nextContent };
+    }
+    return m;
+  });
+
+  // Bước 6: Giới hạn tổng ký tự dưới 8.000 ký tự để không vượt Token-Per-Minute (TPM) của Groq
   const MAX_TOTAL_CHARS = 8000;
   let totalChars = windowed.reduce((sum, m) => sum + m.content.length, 0);
 
@@ -513,7 +601,7 @@ export async function callGroqChatCompletion(options: AiCompletionOptions): Prom
       const response = await groq.chat.completions.create(
         {
           model: currentModel,
-          messages: options.messages,
+          messages: options.messages.map((m) => ({ role: m.role, content: m.content })),
           temperature: options.temperature ?? 0.25,
           max_tokens: maxTokens,
           ...(options.response_format ? { response_format: options.response_format } : {}),
@@ -727,18 +815,21 @@ export async function callFreeAiChatCompletion(options: AiCompletionOptions): Pr
   }
 
   // 2. Dự phòng GET https://text.pollinations.ai/${encodeURIComponent(compactPrompt)}?model=openai
-  // Rút gọn dưới 1.400 ký tự để tránh lỗi 414 URI Too Long nhưng vẫn giữ ngữ cảnh gần nhất
+  // Rút gọn dưới 1.500 ký tự để tránh lỗi 414 URI Too Long; ưu tiên giữ trọn đề bài nếu có [NGỮ CẢNH BÀI THI
   try {
     const nonSystem = options.messages.filter((m) => m.role !== 'system');
     const latestUserMsg = [...nonSystem].reverse().find((m) => m.role === 'user')?.content || '';
-    const prevContext = nonSystem
-      .slice(-4, -1)
-      .map((m) => `${m.role === 'user' ? 'Người dùng' : 'AI'}: ${m.content.replace(/\s+/g, ' ').slice(0, 220)}`)
-      .join(' | ');
+    const hasEmbeddedExamContext = latestUserMsg.includes('[NGỮ CẢNH BÀI THI');
+    const prevContext = hasEmbeddedExamContext
+      ? ''
+      : nonSystem
+          .slice(-4, -1)
+          .map((m) => `${m.role === 'user' ? 'Người dùng' : 'AI'}: ${m.content.replace(/\s+/g, ' ').slice(0, 220)}`)
+          .join(' | ');
     const combined = prevContext
       ? `Ngữ cảnh trước: ${prevContext}. Yêu cầu mới nhất (trả lời tiếng Việt chi tiết, không bảng Markdown): ${latestUserMsg}`
-      : `Trả lời tiếng Việt chi tiết, rõ ràng: ${latestUserMsg}`;
-    const compactPrompt = combined.replace(/\s+/g, ' ').trim().slice(0, 1400);
+      : `Trả lời tiếng Việt chi tiết, rõ ràng, không bảng Markdown: ${latestUserMsg}`;
+    const compactPrompt = combined.replace(/\s+/g, ' ').trim().slice(0, 1500);
 
     if (compactPrompt) {
       const getUrl = `https://text.pollinations.ai/${encodeURIComponent(compactPrompt)}?model=openai`;
@@ -772,10 +863,432 @@ export async function callFreeAiChatCompletion(options: AiCompletionOptions): Pr
 }
 
 /**
+ * Chuyển đổi mảng AiChatMessage sang định dạng OpenAI Multimodal (dùng cho Groq Vision & Pollinations Vision).
+ */
+function buildOpenAiMultimodalMessages(messages: AiChatMessage[]) {
+  return messages.map((m) => {
+    if (m.role === 'user' && Array.isArray(m.images) && m.images.length > 0) {
+      return {
+        role: 'user' as const,
+        content: [
+          { type: 'text' as const, text: m.content },
+          ...m.images.map((img) => ({
+            type: 'image_url' as const,
+            image_url: { url: img.dataUrl },
+          })),
+        ],
+      };
+    }
+    return {
+      role: m.role,
+      content: m.content,
+    };
+  });
+}
+
+/**
+ * Vision Cổng 1: Google Gemini Vision (`gemini-2.5-flash` -> `gemini-2.0-flash`)
+ * Truyền ảnh bằng `inline_data: { mime_type, data }`.
+ */
+export async function callGoogleGeminiVisionCompletion(
+  options: AiCompletionOptions,
+): Promise<AiCompletionResult> {
+  const { apiKey, envModel } = getGeminiConfig();
+  if (!apiKey) {
+    throw new Error('Chưa cấu hình GEMINI_API_KEY hoặc GOOGLE_GENERATIVE_AI_API_KEY.');
+  }
+
+  const systemMessages = options.messages.filter((m) => m.role === 'system');
+  const chatMessages = options.messages.filter((m) => m.role !== 'system');
+  const systemInstructionText = systemMessages.map((m) => m.content).join('\n\n').trim();
+
+  type GeminiPart =
+    | { text: string }
+    | { inline_data: { mime_type: string; data: string } };
+
+  const contents: Array<{ role: 'user' | 'model'; parts: GeminiPart[] }> = [];
+
+  for (const m of chatMessages) {
+    const role: 'user' | 'model' = m.role === 'assistant' ? 'model' : 'user';
+    const parts: GeminiPart[] = [];
+    const text = m.content.trim();
+    if (text) parts.push({ text });
+
+    if (role === 'user' && Array.isArray(m.images) && m.images.length > 0) {
+      for (const img of m.images) {
+        const commaIdx = img.dataUrl.indexOf(',');
+        const rawBase64 = commaIdx !== -1 ? img.dataUrl.slice(commaIdx + 1) : '';
+        if (rawBase64) {
+          parts.push({
+            inline_data: {
+              mime_type: img.mimeType || 'image/jpeg',
+              data: rawBase64,
+            },
+          });
+        }
+      }
+    }
+
+    if (parts.length === 0) continue;
+
+    const last = contents[contents.length - 1];
+    if (last && last.role === role) {
+      last.parts.push(...parts);
+    } else {
+      contents.push({ role, parts });
+    }
+  }
+
+  if (contents.length === 0) {
+    throw new Error('Không có tin nhắn hoặc hình ảnh để gửi tới Google Gemini Vision.');
+  }
+
+  if (contents[0].role !== 'user') {
+    contents.unshift({ role: 'user', parts: [{ text: DEFAULT_IMAGE_ONLY_PROMPT }] });
+  }
+
+  const candidateModels: string[] = [];
+  if (envModel && envModel.toLowerCase().includes('gemini')) {
+    candidateModels.push(envModel);
+  }
+  for (const m of VISION_GEMINI_CANDIDATE_MODELS) {
+    if (!candidateModels.includes(m)) candidateModels.push(m);
+  }
+
+  const timeoutMs = Math.max(options.requestTimeoutMs ?? 18000, 18000);
+  let lastError: unknown = null;
+
+  for (const model of candidateModels) {
+    const maxTokens = resolveSafeMaxTokens(model, options.max_tokens);
+    const payload: Record<string, unknown> = {
+      contents,
+      generationConfig: {
+        temperature: options.temperature ?? 0.3,
+        maxOutputTokens: maxTokens,
+      },
+    };
+    if (systemInstructionText) {
+      payload.systemInstruction = {
+        parts: [{ text: systemInstructionText }],
+      };
+    }
+
+    try {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
+      const res = await fetchWithTimeout(
+        url,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        },
+        timeoutMs,
+      );
+
+      if (!res.ok) {
+        const errText = await res.text().catch(() => '');
+        const detail = `Gemini Vision [${model}] HTTP ${res.status}: ${errText.slice(0, 240)}`;
+        console.error(`[AI-Vision] ${detail}`);
+        throw new Error(detail);
+      }
+
+      const json = (await res.json()) as {
+        candidates?: Array<{
+          content?: { parts?: Array<{ text?: string }> };
+          finishReason?: string;
+        }>;
+      };
+      const candidate = json?.candidates?.[0];
+      const rawText = (candidate?.content?.parts || []).map((p) => p.text || '').join('').trim();
+      const cleanText = stripThinkingTags(rawText);
+
+      if (cleanText) {
+        return {
+          content: cleanText,
+          modelUsed: `google/${model}-vision`,
+          finishReason: candidate?.finishReason,
+        };
+      }
+      lastError = new Error(`Gemini Vision [${model}] trả về nội dung rỗng.`);
+    } catch (err) {
+      lastError = err;
+      console.error(
+        `[AI-Vision] Gemini [${model}] thất bại:`,
+        err instanceof Error ? err.message : err,
+      );
+    }
+  }
+
+  throw lastError || new Error('Tất cả model Gemini Vision đều không phản hồi.');
+}
+
+/**
+ * Vision Cổng 2: Groq Multimodal Vision (`llama-4-scout` -> `llama-4-maverick`)
+ * TUYỆT ĐỐI không gửi sang model text-only như llama-3.3-70b-versatile / llama-3.1-8b-instant.
+ */
+export async function callGroqVisionCompletion(
+  options: AiCompletionOptions,
+): Promise<AiCompletionResult> {
+  const { apiKey: groqKey, baseUrl: groqBaseUrl } = getAiConfig();
+  if (!groqKey) {
+    throw new Error('Chưa cấu hình GROQ_API_KEY.');
+  }
+
+  const endpoint = `${groqBaseUrl.replace(/\/$/, '')}/chat/completions`;
+  const multimodalMessages = buildOpenAiMultimodalMessages(options.messages);
+  const timeoutMs = Math.max(options.requestTimeoutMs ?? 18000, 18000);
+
+  let lastError: unknown = null;
+  const rateLimitedModels: string[] = [];
+
+  const invokeModel = async (model: string): Promise<AiCompletionResult | null> => {
+    const maxTokens = resolveSafeMaxTokens(model, options.max_tokens);
+    const res = await fetchWithTimeout(
+      endpoint,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${groqKey}`,
+        },
+        body: JSON.stringify({
+          model,
+          messages: multimodalMessages,
+          temperature: options.temperature ?? 0.3,
+          max_tokens: maxTokens,
+        }),
+      },
+      timeoutMs,
+    );
+
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      const err = new Error(`Groq Vision [${model}] HTTP ${res.status}: ${errText.slice(0, 260)}`) as Error & {
+        status?: number;
+      };
+      err.status = res.status;
+      throw err;
+    }
+
+    const json = (await res.json()) as {
+      choices?: Array<{ message?: { content?: string }; finish_reason?: string }>;
+    };
+    const choice = json?.choices?.[0];
+    const text = stripThinkingTags(choice?.message?.content?.trim() ?? '');
+    if (text) {
+      return {
+        content: text,
+        modelUsed: `${model}-vision`,
+        finishReason: choice?.finish_reason,
+      };
+    }
+    return null;
+  };
+
+  for (const model of VISION_GROQ_CANDIDATE_MODELS) {
+    try {
+      const res = await invokeModel(model);
+      if (res) return res;
+    } catch (err: unknown) {
+      lastError = err;
+      const status = (err as { status?: number })?.status;
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error(`[AI-Vision] Groq [${model}] thất bại:`, msg);
+      if (status === 429 || msg.includes('429')) {
+        rateLimitedModels.push(model);
+      }
+    }
+  }
+
+  if (rateLimitedModels.length > 0) {
+    await sleep(1200);
+    try {
+      const retryRes = await invokeModel(rateLimitedModels[0]);
+      if (retryRes) return retryRes;
+    } catch (retryErr) {
+      lastError = retryErr;
+    }
+  }
+
+  throw lastError || new Error('Tất cả model Groq Vision đều không phản hồi.');
+}
+
+/**
+ * Vision Cổng 3: Free Vision Gateway Dự phòng (`POST https://text.pollinations.ai/openai`).
+ * Thử `openai` (và thêm `openai-large`, `gemini` nếu có POLLINATIONS_API_KEY).
+ * KHÔNG fallback sang GET vì GET không thể truyền ảnh base64.
+ */
+export async function callFreeVisionCompletion(
+  options: AiCompletionOptions,
+): Promise<AiCompletionResult> {
+  const postEndpoint = 'https://text.pollinations.ai/openai';
+  const pollinationsKey = (process.env.POLLINATIONS_API_KEY || '').trim().replace(/^["']|["']$/g, '');
+  const timeoutMs = Math.max(options.requestTimeoutMs ?? 24000, 22000);
+
+  const multimodalMessages = buildOpenAiMultimodalMessages(options.messages);
+  const candidateModels = pollinationsKey ? ['openai', 'openai-large', 'gemini'] : ['openai'];
+
+  const invoke = async (
+    model: string,
+  ): Promise<
+    AiCompletionResult | { rateLimitedSeconds: number } | { unsupportedImage: true } | null
+  > => {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (pollinationsKey) headers.Authorization = `Bearer ${pollinationsKey}`;
+
+    const res = await fetchWithTimeout(
+      postEndpoint,
+      {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          model,
+          messages: multimodalMessages,
+        }),
+      },
+      timeoutMs,
+    );
+
+    if (res.ok) {
+      const rawBody = await res.text();
+      let rawText = '';
+      let finishReason: string | undefined;
+      try {
+        const json = JSON.parse(rawBody) as {
+          choices?: Array<{ message?: { content?: string }; finish_reason?: string }>;
+        };
+        const choice = json?.choices?.[0];
+        finishReason = choice?.finish_reason;
+        rawText = choice?.message?.content?.trim() ?? '';
+      } catch {
+        rawText = rawBody.trim();
+      }
+      const cleanText = stripThinkingTags(rawText);
+      if (cleanText && !cleanText.startsWith('<!DOCTYPE') && !cleanText.startsWith('<html')) {
+        return {
+          content: cleanText,
+          modelUsed: `pollinations-${model}-vision`,
+          finishReason,
+        };
+      }
+      return null;
+    }
+
+    const errBody = await res.text().catch(() => '');
+    console.error(
+      `[AI-Vision] Free Vision Gateway [${model}] HTTP ${res.status}: ${errBody.slice(0, 240)}`,
+    );
+    if (res.status === 402 || res.status === 429) {
+      const retrySec = parseRetryAfterSeconds(errBody, res.headers.get('retry-after')) ?? 30;
+      return { rateLimitedSeconds: retrySec };
+    }
+    if (res.status === 400 && /does not support image/i.test(errBody)) {
+      return { unsupportedImage: true };
+    }
+    return null;
+  };
+
+  let sawUnsupported = false;
+  for (const model of candidateModels) {
+    const first = await invoke(model);
+    if (first && 'content' in first) return first;
+    if (first && 'unsupportedImage' in first) {
+      sawUnsupported = true;
+      continue;
+    }
+    if (first && 'rateLimitedSeconds' in first) {
+      const waitSec = first.rateLimitedSeconds;
+      if (waitSec <= 12) {
+        await sleep((waitSec + 1) * 1000);
+        const retry = await invoke(model);
+        if (retry && 'content' in retry) return retry;
+      }
+      throw new AiRateLimitError(
+        `Cổng phân tích ảnh AI miễn phí đang tạm giới hạn tần suất (vui lòng đợi khoảng ${waitSec} giây rồi bấm "Thử gửi lại", hoặc cấu hình GEMINI_API_KEY / GROQ_API_KEY trong .env.local).`,
+        waitSec,
+        429,
+      );
+    }
+  }
+
+  if (sawUnsupported) {
+    throw new Error(
+      'Cổng AI miễn phí ẩn danh hiện chỉ hỗ trợ văn bản. Vui lòng cấu hình GEMINI_API_KEY hoặc GROQ_API_KEY trong .env.local để kích hoạt Vision AI phân tích hình ảnh.',
+    );
+  }
+
+  throw new Error('Cổng Free Vision Gateway trực tuyến không phản hồi.');
+}
+
+/**
+ * Luồng điều phối Vision Multimodal riêng biệt (chỉ dùng khi request CÓ ĐÍNH KÈM ẢNH):
+ * Cổng 1 Google Gemini Vision -> Cổng 2 Groq Llama 4 Vision -> Cổng 3 Free Vision Gateway.
+ */
+export async function callVisionAiChatCompletion(
+  options: AiCompletionOptions,
+): Promise<AiCompletionResult> {
+  const order: AiGatewayName[] =
+    options.providerOrder && options.providerOrder.length > 0
+      ? options.providerOrder
+      : ['gemini', 'groq', 'free'];
+
+  const hasConfiguredPaidVisionKey = Boolean(getGeminiConfig().apiKey || getAiConfig().apiKey);
+  const gatewayErrors: string[] = [];
+
+  for (const gateway of order) {
+    if (gateway === 'gemini') {
+      const { apiKey } = getGeminiConfig();
+      if (!apiKey) continue;
+      try {
+        return await callGoogleGeminiVisionCompletion(options);
+      } catch (err) {
+        const reason = err instanceof Error ? err.message : String(err);
+        gatewayErrors.push(`Gemini Vision: ${reason}`);
+      }
+    } else if (gateway === 'groq') {
+      const { apiKey } = getAiConfig();
+      if (!apiKey) continue;
+      try {
+        return await callGroqVisionCompletion(options);
+      } catch (err) {
+        const reason = err instanceof Error ? err.message : String(err);
+        gatewayErrors.push(`Groq Vision: ${reason}`);
+      }
+    } else if (gateway === 'free') {
+      try {
+        return await callFreeVisionCompletion(options);
+      } catch (err) {
+        if (err instanceof AiRateLimitError) {
+          throw err;
+        }
+        const reason = err instanceof Error ? err.message : String(err);
+        gatewayErrors.push(`Free Vision: ${reason}`);
+      }
+    }
+  }
+
+  console.error('[AI-Vision] Toàn bộ các cổng Vision AI đều thất bại:', gatewayErrors.join(' | '));
+  if (!hasConfiguredPaidVisionKey) {
+    throw new Error(
+      'Tính năng phân tích hình ảnh (Vision AI) cần cấu hình GEMINI_API_KEY hoặc GROQ_API_KEY trong .env.local (cổng miễn phí ẩn danh hiện chỉ hỗ trợ văn bản).',
+    );
+  }
+  throw new Error('Không thể phân tích hình ảnh qua các cổng Vision AI (Gemini, Groq Llama 4, Free Gateway).');
+}
+
+/**
  * Thực hiện 1 lượt gọi đơn (Single Turn) qua cơ chế Cascade:
- * Mặc định: Cổng 1 Gemini -> Cổng 2 Groq -> Cổng 3 Free Gateway (có thể xoay thứ tự qua providerOrder).
+ * - Nếu có đính kèm hình ảnh (`hasVisionImages`): TÁCH RIÊNG sang luồng Vision Multimodal (`callVisionAiChatCompletion`).
+ * - Nếu chỉ có văn bản: giữ nguyên luồng text đa cổng siêu nhanh (Gemini -> Groq -> Free Gateway).
  */
 async function executeSingleTurn(options: AiCompletionOptions): Promise<AiCompletionResult> {
+  if (hasVisionImages(options.messages)) {
+    return callVisionAiChatCompletion({
+      ...options,
+      requestTimeoutMs: Math.max(options.requestTimeoutMs ?? 18000, 18000),
+    });
+  }
+
   const order: AiGatewayName[] =
     options.providerOrder && options.providerOrder.length > 0
       ? options.providerOrder
@@ -926,10 +1439,12 @@ export async function callAiChatStream(
     max_tokens: options.max_tokens ?? 4096,
   };
 
+  const hasImages = hasVisionImages(cleanOptions.messages);
   const { apiKey: groqKey, envModel: groqModel, baseUrl: groqBaseUrl } = getAiConfig();
 
-  // 1. Thử stream trực tiếp qua Groq nếu có Groq key
-  if (groqKey) {
+  // 1. Thử stream trực tiếp qua Groq nếu KHÔNG có ảnh và có Groq key
+  // (Nếu CÓ ảnh, chuyển thẳng xuống callAiChatCompletion để chạy luồng Vision Multimodal chuyên biệt!)
+  if (!hasImages && groqKey) {
     try {
       const groq = new Groq({ apiKey: groqKey, baseURL: groqBaseUrl });
       const candidateList = await buildCandidateList(groqKey, groqBaseUrl, cleanOptions.preferredModel, groqModel);
@@ -945,7 +1460,7 @@ export async function callAiChatStream(
           const stream = await groq.chat.completions.create(
             {
               model: currentModel,
-              messages: cleanOptions.messages,
+              messages: cleanOptions.messages.map((m) => ({ role: m.role, content: m.content })),
               temperature: cleanOptions.temperature ?? 0.3,
               max_tokens: maxTokens,
               stream: true,

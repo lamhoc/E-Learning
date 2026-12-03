@@ -32,8 +32,8 @@ export default function StudentAiTutorPage() {
       subtitle="Trợ lý học tập & giải đáp toàn năng 24/7"
       defaultDisplayName="Sinh viên"
       greetingPrefix="Xin chào"
-      greetingDescription="Hỏi bất cứ điều gì — từ giải bài tập, lập trình, thuyết trình, tóm tắt, dịch thuật đến đời sống, công nghệ và trò chơi."
-      placeholder="Hỏi Gia sư AI bất cứ điều gì bạn cần..."
+      greetingDescription="Hỏi bất cứ điều gì hoặc chụp/dán ảnh bài làm viết tay, đề bài Toán/Lập trình — AI sẽ đọc ảnh và giải thích chi tiết từng bước."
+      placeholder="Hỏi bất kỳ điều gì hoặc gửi/dán ảnh bài làm để AI phân tích..."
       suggestions={STUDENT_SUGGESTIONS}
     />
   );

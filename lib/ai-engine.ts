@@ -7,3 +7,5 @@
 export * from './ai-provider';
 export * from './ai-continuation';
 export * from './anti-table-processor';
+export * from './exam-tutor-context';
+export * from './chat-attachments';

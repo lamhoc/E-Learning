@@ -32,8 +32,8 @@ export default function TeacherAiTutorPage() {
       subtitle="Trợ lý học thuật & khảo thí toàn năng 24/7"
       defaultDisplayName="Giảng viên"
       greetingPrefix="Xin chào Thầy/Cô"
-      greetingDescription="Hỗ trợ soạn giáo án, kịch bản bài giảng, tạo rubric chấm điểm thang 10, ra đề thi, lập trình hoặc giải đáp mọi chủ đề."
-      placeholder="Nhập yêu cầu cho Gia sư AI (soạn giáo án, rubric, đề thi, giải đáp...)..."
+      greetingDescription="Hỗ trợ soạn giáo án, kịch bản bài giảng, tạo rubric chấm điểm thang 10, ra đề thi hoặc gửi/dán ảnh bài làm, đề bài để AI phân tích nhanh."
+      placeholder="Hỏi bất kỳ điều gì hoặc gửi/dán ảnh bài làm, đề thi để AI phân tích..."
       suggestions={TEACHER_SUGGESTIONS}
     />
   );

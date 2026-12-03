@@ -1042,3 +1042,25 @@
   - [x] **Mục tiêu 3 (Kiểm thử, Build & Local Commit)**:
     + Chạy `npx tsc --noEmit` và `npm run build` đạt **0 lỗi** (32/32 static + toàn bộ dynamic routes).
     + Tạo Local Commit an toàn (TUYỆT ĐỐI không `git push`) và ghi nhận commit hash rút gọn cạnh tiêu đề Phase 89.
+
+- [x] **Phase 90**: Sửa lỗi ngữ cảnh & mở rộng không gian chat tại "Gia sư AI chữa đề" + thêm tính năng Gửi ảnh phân tích (Vision AI) đồng bộ cho Học sinh & Giảng viên:
+  - **Nguyên nhân gốc đã xác định tại "Gia sư AI chữa đề"**:
+    1. `app/api/student/exam-tutor/route.ts` nhồi toàn bộ JSON 34 câu hỏi vào `system` prompt (hàng chục nghìn ký tự) mà không nhúng trực tiếp đề bài câu đang hỏi vào ngữ cảnh trọng tâm trước tin nhắn user cuối; khi fallback qua cổng miễn phí GET (`lib/ai-provider.ts`), `system` message bị bỏ qua hoàn toàn nên AI mất đề bài và hỏi ngược lại học sinh.
+    2. `ExamTutorDrawer` không gửi `selectedQuestion` / `examContext`, không tự động thu gọn danh sách câu hỏi khi bấm hỏi AI / gửi tin, và khung tin nhắn thiếu `min-h-0`.
+  - [x] **Mục tiêu 1 (Tiện ích nén ảnh & Shared Composer + Lightbox)**:
+    + Tạo `lib/chat-attachments.ts`: `compressImageToBase64` (canvas tối đa 1280px, nền trắng chống PNG đen, JPEG 0.82, tự hạ chất lượng nếu > 900KB), validate định dạng ảnh, giới hạn tối đa 3 ảnh/lượt, hỗ trợ extract ảnh từ paste/drop.
+    + Tạo `components/chat/ImageLightboxModal.tsx` (phóng to ảnh khi bấm vào thumbnail, đóng bằng `ESC`/backdrop).
+    + Tạo `components/chat/ChatComposer.tsx` dùng chung cho cả 3 khung chat: nút Tải ảnh (`ImagePlus`), nút Chụp ảnh (`Camera` với `capture="environment"`), dán ảnh `Ctrl+V`, kéo thả ảnh, thanh Thumbnail Preview kèm nút `×` xóa và dung lượng sau nén, hỗ trợ gửi chỉ có ảnh.
+  - [x] **Mục tiêu 2 (Lõi AI Vision Đa Cổng & Bộ xây dựng `examContext`)**:
+    + Tạo `lib/exam-tutor-context.ts` (isomorphic): `buildExamContextBlock`/`buildExamContextPrompt`, `detectReferencedQuestionNumbers`, `buildVisionSystemPromptAddition`, đảm bảo bảo mật khóa đáp án khi `showAnswersAfterSubmit === false`.
+    + Nâng cấp `lib/ai-provider.ts` (re-export qua `lib/ai-engine.ts`): hỗ trợ `images?: AiImageInput[]` trên `AiChatMessage`; chỉ gửi base64 cho tin `user` cuối (lượt cũ thay bằng `[Người dùng đã gửi N hình ảnh]`); tách riêng luồng Vision Multimodal (`callVisionAiChatCompletion`, timeout 18s) xoay vòng Gemini Vision (`gemini-2.5-flash` -> `gemini-2.0-flash`) -> Groq Vision (`llama-4-scout` -> `llama-4-maverick`) -> Pollinations Vision (`POST /openai`), TUYỆT ĐỐI không gửi ảnh vào model text-only.
+  - [x] **Mục tiêu 3 (Đồng bộ Backend API & 3 Giao diện Chat)**:
+    + `app/api/chat-ai/route.ts` (và `/api/chat`): hỗ trợ `images` (kể cả gửi chỉ có ảnh), hỗ trợ `examContext`, tiêm ngữ cảnh chống hỏi ngược đề bài và hướng dẫn Vision AI.
+    + `app/api/student/exam-tutor/route.ts`: nhận `selectedQuestionNumber`, `examContext`, `images`; đối chiếu dữ liệu thật từ DB (`getStudentAttemptReviewData`) để giữ nguyên bảo mật khóa đáp án; bơm block `[NGỮ CẢNH BÀI THI ĐANG CHỮA - ĐÃ CÓ SẴN ĐỀ BÀI, TUYỆT ĐỐI KHÔNG HỎI LẠI ĐỀ]` vào cả System Prompt và trước tin nhắn user cuối; hỗ trợ phân tích ảnh bài làm ngay trong ngăn kéo chữa đề.
+    + `components/student/exam-tutor-drawer.tsx`: tích hợp `<ChatComposer />`, `<ImageLightboxModal />`, tự động thu gọn danh sách câu hỏi (`setIsQuestionsCollapsed(true)`) khi bấm hỏi câu / chữa tất cả câu sai / gửi tin, thanh thu gọn 1 dòng gọn gàng (`Danh sách câu hỏi (N) · Đang xem Câu X · Mở rộng ⌄`), vùng chat `flex-1 min-h-0 overflow-y-auto`, đóng gói đầy đủ `examContext`.
+    + `components/chat/ai-tutor-workspace.tsx`, `app/student/ai-tutor/page.tsx`, `app/teacher/ai-tutor/page.tsx`: tích hợp `<ChatComposer />`, hiển thị ảnh trong bong bóng chat + phóng to Lightbox, hỗ trợ gửi chỉ có ảnh, tối ưu lịch sử lượt 2+ không lặp base64 và giữ ảnh khi bấm `Thử gửi lại`.
+  - [x] **Mục tiêu 4 (Kiểm thử thực tế, Build & Local Commit)**:
+    + Chạy unit test & contract test: `UNIT 1-3 PASSED`, `VISION_ROUTING_AND_PAYLOAD_CONTRACT_PASSED`, kiểm toán 224 file 0 lỗi Server/Client boundary.
+    + Chạy live test ngữ cảnh Câu 2 trên 34 câu hỏi (`LIVE TEST A PASSED`: AI giải thẳng đúng `n % 2 == 0`, không hỏi ngược đề); kiểm chứng Pollinations anonymous hiện `vision: false` và bổ sung thông báo rõ yêu cầu `GEMINI_API_KEY` / `GROQ_API_KEY` khi chưa cấu hình key.
+    + Chạy `npx tsc --noEmit` và `npm run build` đạt **0 lỗi** (32/32 static + toàn bộ dynamic routes).
+    + Tạo Local Commit an toàn (TUYỆT ĐỐI không `git push`) và ghi nhận commit hash rút gọn cạnh tiêu đề Phase 90.
