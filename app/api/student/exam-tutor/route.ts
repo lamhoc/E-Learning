@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import {
   AiRateLimitError,
+  AiVisionUnavailableError,
   callAiChatStream,
   sanitizeImageAttachments,
   type AiChatMessage,
@@ -16,7 +17,7 @@ import {
   type ExamContextPayload,
   type ExamContextQuestion,
 } from '@/lib/exam-tutor-context';
-import { DEFAULT_IMAGE_ONLY_PROMPT } from '@/lib/chat-attachments';
+import { buildOcrPromptMessage, DEFAULT_IMAGE_ONLY_PROMPT } from '@/lib/chat-attachments';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -186,11 +187,13 @@ export async function POST(request: Request) {
 
     const validImages = sanitizeImageAttachments(body.images);
     const rawContent = typeof body.content === 'string' ? body.content.trim() : '';
+    const ocrExtractedText =
+      typeof body.ocrExtractedText === 'string' ? body.ocrExtractedText.trim().slice(0, 5000) : '';
 
     if (
       typeof body.conversationId !== 'string' ||
       !/^[0-9a-f-]{36}$/i.test(body.conversationId) ||
-      (!rawContent && validImages.length === 0) ||
+      (!rawContent && validImages.length === 0 && !ocrExtractedText) ||
       rawContent.length > MAX_MESSAGE_LENGTH
     ) {
       throw new ExamTutorError('Tin nhắn trống hoặc vượt quá 2.500 ký tự.', 400);
@@ -262,17 +265,12 @@ export async function POST(request: Request) {
       userText,
     );
 
-    // Lưu lịch sử sạch gọn của học sinh vào DB (không lưu base64 ảnh khổng lồ vào bảng SQL)
-    const persistedUserMessage =
-      validImages.length > 0
+    // Lưu lịch sử sạch gọn của học sinh (chỉ insert SAU khi gọi AI thành công để không bị trùng khi fallback OCR)
+    const persistedUserMessage = ocrExtractedText
+      ? `${userText}\n[Nội dung ảnh OCR]: ${ocrExtractedText.slice(0, 800)}`
+      : validImages.length > 0
         ? `${userText}\n[Người dùng đã gửi ${validImages.length} hình ảnh]`
         : userText;
-
-    await msgRepo.insert({
-      conversation_id: conversation.id,
-      sender: 'student',
-      content: persistedUserMessage,
-    });
 
     const systemPromptRules = isAllowedViewAnswers
       ? `Bạn là "Gia sư AI Chữa đề tận tâm" của Đại học Lạc Hồng.
@@ -297,12 +295,15 @@ QUY CHẾ BẢO MẬT PHÒNG THI ĐẶC BIỆT: Giảng viên ĐANG KHÓA ĐÁP 
     const fullSystemPrompt = [
       systemPromptRules,
       systemContextBlock,
-      ...(validImages.length > 0 ? [buildVisionSystemPromptAddition()] : []),
+      ...(validImages.length > 0 || ocrExtractedText ? [buildVisionSystemPromptAddition()] : []),
     ].join('\n\n');
 
-    // Gắn trực tiếp khối ngữ cảnh câu hỏi đang chọn ngay trước câu hỏi cuối cùng của học sinh
-    // để đảm bảo 100% mọi cổng AI (kể cả model nhẹ / Free Gateway) đọc trúng đề bài và KHÔNG BAO GIỜ hỏi ngược lại đề!
-    const enrichedLatestUserMessage = `${userFocusBlock}\n\nYÊU CẦU CỦA HỌC SINH: ${userText}`;
+    // Gắn trực tiếp khối ngữ cảnh câu hỏi (và văn bản OCR nếu đang fallback OCR) ngay trước yêu cầu của học sinh
+    const userPromptCore = ocrExtractedText
+      ? buildOcrPromptMessage(ocrExtractedText, userText)
+      : `YÊU CẦU CỦA HỌC SINH: ${userText}`;
+
+    const enrichedLatestUserMessage = `${userFocusBlock}\n\n${userPromptCore}`;
 
     const messages: AiChatMessage[] = [
       {
@@ -316,7 +317,7 @@ QUY CHẾ BẢO MẬT PHÒNG THI ĐẶC BIỆT: Giảng viên ĐANG KHÓA ĐÁP 
       {
         role: 'user',
         content: enrichedLatestUserMessage,
-        ...(validImages.length > 0 ? { images: validImages } : {}),
+        ...(validImages.length > 0 && !ocrExtractedText ? { images: validImages } : {}),
       },
     ];
 
@@ -325,28 +326,25 @@ QUY CHẾ BẢO MẬT PHÒNG THI ĐẶC BIỆT: Giảng viên ĐANG KHÓA ĐÁP 
       const streamRes = await callAiChatStream({
         temperature: 0.3,
         max_tokens: 4096,
-        requestTimeoutMs: validImages.length > 0 ? 18000 : 12000,
+        requestTimeoutMs: validImages.length > 0 && !ocrExtractedText ? 20000 : 12000,
         messages,
       });
       completion = streamRes.stream;
     } catch (error) {
+      if (error instanceof AiVisionUnavailableError || (validImages.length > 0 && !ocrExtractedText && !(error instanceof AiRateLimitError))) {
+        return NextResponse.json({
+          needsClientOcr: true,
+          visionError:
+            error instanceof Error
+              ? error.message
+              : 'Chuyển sang nhận diện chữ từ hình ảnh (OCR).',
+        });
+      }
       if (error instanceof AiRateLimitError) {
         return jsonError(error.message, 429, { retryAfterSeconds: error.retryAfterSeconds });
       }
       console.error('Failed to start AI exam tutor stream:', error);
-      const customVisionMsg =
-        validImages.length > 0 &&
-        error instanceof Error &&
-        error.message.includes('GEMINI_API_KEY')
-          ? error.message
-          : null;
-      throw new ExamTutorError(
-        customVisionMsg ||
-          (validImages.length > 0
-            ? 'Không thể phân tích hình ảnh qua cổng Vision AI lúc này. Vui lòng thử lại sau giây lát.'
-            : 'Không thể kết nối gia sư AI. Vui lòng thử lại.'),
-        502,
-      );
+      throw new ExamTutorError('Không thể kết nối gia sư AI. Vui lòng thử lại.', 502);
     }
 
     const iterator = completion[Symbol.asyncIterator]();
@@ -361,6 +359,12 @@ QUY CHẾ BẢO MẬT PHÒNG THI ĐẶC BIỆT: Giảng viên ĐANG KHÓA ĐÁP 
     if (firstChunk.done) {
       throw new ExamTutorError('Gia sư AI chưa tạo được câu trả lời.', 502);
     }
+
+    await msgRepo.insert({
+      conversation_id: conversation.id,
+      sender: 'student',
+      content: persistedUserMessage,
+    });
 
     const conversationId = conversation.id;
     const encoder = new TextEncoder();

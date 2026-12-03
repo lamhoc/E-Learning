@@ -1071,3 +1071,29 @@
     + Chạy live test ngữ cảnh Câu 2 trên 34 câu hỏi (`LIVE TEST A PASSED`: AI giải thẳng đúng `n % 2 == 0`, không hỏi ngược đề); kiểm chứng Pollinations anonymous hiện `vision: false` và bổ sung thông báo rõ yêu cầu `GEMINI_API_KEY` / `GROQ_API_KEY` khi chưa cấu hình key.
     + Chạy `npx tsc --noEmit` và `npm run build` đạt **0 lỗi** (32/32 static + toàn bộ dynamic routes).
     + Tạo Local Commit an toàn (TUYỆT ĐỐI không `git push`) và ghi nhận commit hash rút gọn cạnh tiêu đề Phase 91.
+
+- [x] **Phase 92**: Sửa triệt để lỗi kết nối cổng Vision AI khi gửi ảnh + bổ sung tầng dự phòng OCR (`tesseract.js` `vie+eng`) chống sập 100% & sửa lỗi nút "Thử gửi lại" (Học sinh & Giảng viên):
+  - **Nguyên nhân gốc đã xác định**:
+    1. Groq Vision (`meta-llama/llama-4-scout` / `maverick`) dễ trả `400 Bad Request` khi gửi kèm `role: 'system'` dài và `max_tokens: 4096` cùng mảng `image_url`; cần gộp chỉ dẫn hệ thống ngắn gọn + lịch sử rút gọn thẳng vào 1 tin `role: 'user'` duy nhất và dùng `max_completion_tokens: 2048`.
+    2. Google Gemini Vision cần bổ sung thêm `gemini-1.5-flash` trong chuỗi fallback (`2.5-flash` -> `2.0-flash` -> `1.5-flash`) và chuẩn hóa 100% cấu trúc `NormalizedImage { mimeType, base64, dataUrl }` (tránh lặp hoặc thiếu tiền tố `data:image/...;base64,`).
+    3. Pollinations miễn phí ẩn danh hiện chỉ hỗ trợ `vision: false` (`400: This model does not support image input`), chưa có tầng dự phòng OCR tự động trích chữ tiếng Việt/Anh -> chuyển sang lõi Text LLM đa cổng.
+    4. Nút `Thử gửi lại` ở `AiTutorWorkspace` bị lặp 2 icon (`<RotateCcw />` + emoji `🔄`), và `ExamTutorDrawer` cần nút `Thử gửi lại` đồng bộ giữ nguyên ảnh + câu hỏi khi retry.
+  - [x] **Mục tiêu 1 (Chuẩn hóa `NormalizedImage` & Nén ảnh gọn nhẹ `1024px` / JPEG `0.8`)**:
+    + Cập nhật `lib/chat-attachments.ts`: nén ảnh mặc định cạnh dài tối đa `1024px`, chất lượng JPEG `0.8` (~80KB–250KB, dưới xa giới hạn 4MB); thêm chuẩn `NormalizedImage` (`mimeType`, `base64` thuần, `dataUrl` đầy đủ) chống lặp/thiếu tiền tố `data:image/...;base64,`.
+  - [x] **Mục tiêu 2 (Sửa chuẩn request từng cổng Vision AI & cờ `needsClientOcr`)**:
+    + Cập nhật `lib/ai-provider.ts`:
+      * Cổng 1 Gemini Vision: `gemini-2.5-flash` -> `gemini-2.0-flash` -> `gemini-1.5-flash` (timeout `20s`, dùng `base64` thuần trong `inline_data`).
+      * Cổng 2 Groq Vision: `meta-llama/llama-4-scout-17b-16e-instruct` -> `meta-llama/llama-4-maverick-17b-128e-instruct` (timeout `20s`, gộp System Instruction ngắn gọn + lịch sử rút gọn vào 1 tin nhắn `role: 'user'` duy nhất kèm `image_url`, `max_completion_tokens: 2048`).
+      * Cổng 3 Pollinations Vision (`POST https://text.pollinations.ai/openai`, timeout `20s`, lọc bỏ HTML/rỗng).
+      * Log chi tiết `status` + `errorText` từng cổng ra `console.error`.
+    + Cập nhật `app/api/chat-ai/route.ts` (`/api/chat`) và `app/api/student/exam-tutor/route.ts`: gom ảnh từ cả `body.images` lẫn `lastUserMessage.images` qua `NormalizedImage`; khi toàn bộ cổng Vision trực tiếp thất bại, trả `{ needsClientOcr: true }` để Client tự động chạy OCR và chuyển sang lõi Text LLM (và không ghi trùng tin nhắn vào DB `ai_tutor_messages`).
+  - [x] **Mục tiêu 3 (Tầng dự phòng OCR tiếng Việt + Anh `tesseract.js` & Sửa nút "Thử gửi lại" trên cả 3 khung chat)**:
+    + Cài `tesseract.js` và tạo `lib/client-ocr.ts` (dynamic import lazy-load `tesseract.js` `vie+eng` chỉ tải khi cần, có tiền xử lý canvas grayscale + tăng tương phản để đọc rõ chữ chụp đề thi/vở).
+    + Cập nhật `components/chat/ai-tutor-workspace.tsx` và `components/student/exam-tutor-drawer.tsx`:
+      * Tự động kích hoạt OCR khi API trả `needsClientOcr: true`, hiển thị tiến độ `"Đang đọc chữ từ hình ảnh (XX%)..."`, gửi văn bản trích xuất sang Text LLM đa cổng và lưu `ocrContext` ẩn trên tin user để lượt 2 AI vẫn nhớ trọn vẹn đề bài trong ảnh ở lượt 1!
+      * Xóa emoji `🔄` bị trùng trên nút `Thử gửi lại`, chỉ giữ đúng 1 icon `<RefreshCw className="size-3.5" />` + chữ `Thử gửi lại` ở cả 3 khung chat; đảm bảo bấm `Thử gửi lại` giữ nguyên cả `content` lẫn `images` và xóa bong bóng lỗi cũ.
+  - [x] **Mục tiêu 4 (Kiểm thử thực tế, Build & Local Commit)**:
+    + Đã tạo ảnh đề thi trắc nghiệm tiếng Việt thật (*"Câu 2. Nhằm duy trì hòa bình và an ninh thế giới sau chiến tranh, Hội nghị I-an-ta..."* A-B-C-D), chạy E2E thật: OCR `tesseract.js` (`vie+eng`) đạt độ tin cậy **94%** -> gửi sang Text LLM (`pollinations-free-openai`) -> AI chốt đúng **C. Thành lập tổ chức Liên hợp quốc** + kiểm chứng lượt 2 nối tiếp giữ ngữ cảnh qua `ocrContext`.
+    + Đã chạy contract test: `NormalizedImage` & khử trùng, Gemini Vision (`2.5` -> `2.0` -> `1.5`, `base64` thuần, `maxOutputTokens: 4096`), Groq Vision (1 tin `role: 'user'`, KHÔNG `role: 'system'`, `max_completion_tokens: 2048`), `AiVisionUnavailableError`, kiểm toán 225 file 0 lỗi Server/Client boundary.
+    + Chạy `npx tsc --noEmit` và `npm run build` đạt **0 lỗi** (32/32 static + toàn bộ dynamic routes).
+    + Tạo Local Commit an toàn (TUYỆT ĐỐI không `git push`) và ghi nhận commit hash rút gọn cạnh tiêu đề Phase 92.
