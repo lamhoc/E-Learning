@@ -1135,7 +1135,7 @@
     + Kiểm chứng `test-phase94-katex.ts` PASS (render `$2x^2 - 5x + 2 = 0$` sang KaTeX HTML sạch 0 delimiter thô), kiểm toán Server/Client 214 file 0 lỗi, `npx tsc --noEmit` 0 lỗi và `npm run build` 0 lỗi.
     + Tạo Local Commit an toàn (TUYỆT ĐỐI không `git push`) và ghi nhận commit hash rút gọn cạnh tiêu đề Phase 94.
 
-- [x] **Phase 95**: Sửa triệt để lỗi co hẹp thẻ KPI/Card & lệch bố cục giao diện điện thoại ở cả 3 phân hệ (Admin, Giảng viên, Sinh viên) + trang công khai (`/`, `/login`, `/register`), tổng rà soát responsive Mobile (`360px`, `375px`, `390px`, `430px`) không ảnh hưởng Desktop (`1280px`, `1440px`):
+- [x] **Phase 95 (Commit `da41cdd`)**: Sửa triệt để lỗi co hẹp thẻ KPI/Card & lệch bố cục giao diện điện thoại ở cả 3 phân hệ (Admin, Giảng viên, Sinh viên) + trang công khai (`/`, `/login`, `/register`), tổng rà soát responsive Mobile (`360px`, `375px`, `390px`, `430px`) không ảnh hưởng Desktop (`1280px`, `1440px`):
   - **Nguyên nhân gốc đã xác định**:
     1. `components/ui/card.tsx` thiếu `w-full min-w-0` mặc định; khi `app/teacher/dashboard/page.tsx` và `app/student/dashboard/page.tsx` bọc `<MetricCard>` (`<Card>`) trong `<Link className="flex h-full w-full min-w-0">` / `<div className="flex ...">` (flexbox hàng ngang), `<Card>` bị co theo độ dài chữ thay vì giãn đầy 100% chiều rộng cột trên Mobile.
     2. Header trang chủ `app/page.tsx` chưa tối ưu khoảng đệm/nút cho màn 360px–375px; một số cụm bộ lọc (`subjects-manager-client.tsx`, `student-table-client.tsx`, `teacher-access-client.tsx`, `student-results-client.tsx`) cần bọc cuộn ngang cục bộ `max-w-full overflow-x-auto no-scrollbar` và `whitespace-nowrap`.
