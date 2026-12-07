@@ -115,10 +115,10 @@ function MetricCard({
   };
 
   return (
-    <Card className="group h-full flex flex-col justify-between rounded-2xl border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111C2D] transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md">
-      <CardContent className="flex min-h-[132px] h-full flex-col justify-between p-5">
-        <div className="flex items-start justify-between gap-3">
-          <p className="text-xs font-bold uppercase tracking-wide text-slate-600 dark:text-slate-200 leading-snug">
+    <Card className="group flex-1 w-full min-w-0 h-full flex flex-col justify-between rounded-2xl border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111C2D] transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md">
+      <CardContent className="flex min-h-[132px] h-full w-full flex-col justify-between p-4 sm:p-5">
+        <div className="flex items-start justify-between gap-3 w-full">
+          <p className="min-w-0 flex-1 text-xs font-bold uppercase tracking-wide text-slate-600 dark:text-slate-200 leading-snug">
             {label}
           </p>
           <span
@@ -127,7 +127,7 @@ function MetricCard({
             <Icon aria-hidden="true" className="size-5" />
           </span>
         </div>
-        <div className="mt-auto pt-2">
+        <div className="mt-auto pt-2 min-w-0">
           <p className={`text-3xl font-bold tabular-nums tracking-tight ${valueTone[tone]}`}>
             {value}
           </p>
@@ -277,7 +277,7 @@ async function TeacherDashboardDataContent() {
       )}
 
       {/* ── Metric cards (Bento Grid) ── */}
-      <section aria-label="Chỉ số giảng dạy" className="grid gap-3 sm:gap-4 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 items-stretch w-full min-w-0">
+      <section aria-label="Chỉ số giảng dạy" className="grid gap-3 sm:gap-4 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 items-stretch justify-items-stretch w-full min-w-0">
         <Link href="/teacher/classes" className="flex h-full w-full min-w-0 text-left transition hover:opacity-95">
           <MetricCard
             label="Lớp đang phụ trách"
@@ -403,12 +403,12 @@ async function TeacherDashboardDataContent() {
 
       {/* ── Onboarding nudge (khi chưa có lớp) ── */}
       {data.classCount === 0 && (
-        <div className="flex items-center justify-between gap-4 rounded-2xl border border-emerald-100 bg-gradient-to-r from-emerald-50 to-teal-50 p-5">
-          <div className="flex items-center gap-4">
-            <span className="grid size-10 place-items-center rounded-xl bg-emerald-600 text-white">
+        <div className="flex flex-col items-start sm:flex-row sm:items-center justify-between gap-4 rounded-2xl border border-emerald-100 bg-gradient-to-r from-emerald-50 to-teal-50 p-4 sm:p-5">
+          <div className="flex items-center gap-3.5 min-w-0">
+            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-emerald-600 text-white">
               <Zap className="size-5" />
             </span>
-            <div>
+            <div className="min-w-0">
               <p className="font-semibold text-slate-800">Bắt đầu với lớp học đầu tiên</p>
               <p className="mt-0.5 text-sm text-slate-500">
                 Chọn môn đã được quản trị viên phân công để tạo lớp.
@@ -419,7 +419,7 @@ async function TeacherDashboardDataContent() {
             href="/teacher/subjects"
             className={buttonVariants({
               variant: 'outline',
-              className: 'shrink-0 gap-2 border-emerald-200 bg-white hover:bg-emerald-50',
+              className: 'w-full sm:w-auto shrink-0 gap-2 border-emerald-200 bg-white hover:bg-emerald-50',
             })}
           >
             Đi tới môn học <ArrowRight data-icon="inline-end" />
@@ -441,7 +441,7 @@ async function TeacherDashboardDataContent() {
       </Card>
 
       {/* ── Charts + Recent classes (2-col bento) ── */}
-      <section className="grid gap-5 xl:grid-cols-[minmax(0,1.45fr)_minmax(320px,0.85fr)]">
+      <section className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1.45fr)_minmax(320px,0.85fr)] w-full min-w-0">
         {/* Submission chart */}
         <Card className="min-w-0 rounded-2xl shadow-sm">
           <CardHeader className="flex flex-row items-start justify-between gap-4 space-y-0">

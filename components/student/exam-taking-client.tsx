@@ -652,19 +652,19 @@ export function ExamTakingClient({
       )}
 
       {/* Top Fixed Exam Banner / Timer Header */}
-      <header className="sticky top-0 z-30 border-b border-border bg-card/95 px-4 py-3 shadow-xs backdrop-blur-md sm:px-8">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4">
-          <div className="min-w-0 flex items-center gap-3">
+      <header className="sticky top-0 z-30 w-full max-w-full border-b border-border bg-card/95 px-3 py-2.5 sm:px-8 sm:py-3 shadow-xs backdrop-blur-md">
+        <div className="mx-auto flex max-w-7xl flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+          <div className="min-w-0 flex items-center gap-2.5 sm:gap-3">
             <BrandLogo size="sm" className="hidden sm:inline-flex shrink-0" />
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <Badge variant="outline" className="border-primary/20 bg-primary/10 text-primary font-semibold">
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2 min-w-0">
+                <Badge variant="outline" className="shrink-0 border-primary/20 bg-primary/10 text-primary font-semibold text-[11px]">
                   Lượt #{activeAttempt.attempt_no}
                 </Badge>
-                <Badge variant="outline" className="border-purple-200 dark:border-purple-800 bg-purple-50 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 text-[11px] hidden sm:inline-flex">
+                <Badge variant="outline" className="border-purple-200 dark:border-purple-800 bg-purple-50 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 text-[11px] hidden sm:inline-flex shrink-0">
                   <Shuffle className="size-3 mr-1" /> Đề trộn ngẫu nhiên
                 </Badge>
-                <h1 className="truncate text-sm font-bold text-foreground sm:text-base">
+                <h1 className="min-w-0 flex-1 truncate text-sm font-bold text-foreground sm:text-base">
                   {exam.title}
                 </h1>
               </div>
@@ -674,7 +674,7 @@ export function ExamTakingClient({
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5 sm:gap-3">
+          <div className="flex items-center justify-between sm:justify-end gap-2 sm:gap-3 w-full sm:w-auto shrink-0">
             {/* Auto-save Indicator */}
             <div className="hidden items-center gap-1.5 text-xs sm:flex">
               {savingStatus === 'saving' && (
@@ -694,63 +694,68 @@ export function ExamTakingClient({
               )}
             </div>
 
-            {/* Violation Counter Badge */}
-            {tabSwitchCount > 0 && (
-              <div
-                className={`flex items-center gap-1 rounded-xl px-2.5 py-1 text-xs font-bold transition ${
-                  tabSwitchCount >= maxViolations
-                    ? 'border border-red-300 bg-red-100 text-red-700 animate-pulse'
-                    : 'border border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
-                }`}
-                title={`Đã vi phạm ${tabSwitchCount}/${maxViolations} lần`}
-              >
-                <ShieldAlert className="size-3.5 text-amber-600 dark:text-amber-400" />
-                <span>Vi phạm: {tabSwitchCount}/{maxViolations}</span>
-              </div>
-            )}
+            <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
+              {/* Violation Counter Badge */}
+              {tabSwitchCount > 0 && (
+                <div
+                  className={`flex items-center gap-1 rounded-xl px-2 py-1 text-[11px] sm:text-xs font-bold transition whitespace-nowrap shrink-0 ${
+                    tabSwitchCount >= maxViolations
+                      ? 'border border-red-300 bg-red-100 text-red-700 animate-pulse'
+                      : 'border border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                  }`}
+                  title={`Đã vi phạm ${tabSwitchCount}/${maxViolations} lần`}
+                >
+                  <ShieldAlert className="size-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                  <span className="hidden sm:inline">Vi phạm: </span>
+                  <span>{tabSwitchCount}/{maxViolations}</span>
+                </div>
+              )}
 
-            {/* Countdown Clock */}
-            <div
-              className={`flex items-center gap-2 rounded-xl px-3 py-1.5 font-mono text-xs sm:text-sm font-bold transition shadow-xs ${
-                isLowTime
-                  ? 'animate-pulse bg-red-100 text-red-700 ring-1 ring-red-300'
-                  : 'bg-slate-900 text-white dark:bg-slate-800'
-              }`}
-            >
-              <Clock className="size-4" />
-              <span suppressHydrationWarning>{formatTimer(timeLeftMs)}</span>
+              {/* Countdown Clock */}
+              <div
+                className={`flex items-center gap-1.5 sm:gap-2 rounded-xl px-2.5 sm:px-3 py-1.5 font-mono text-xs sm:text-sm font-bold transition shadow-xs whitespace-nowrap shrink-0 ${
+                  isLowTime
+                    ? 'animate-pulse bg-red-100 text-red-700 ring-1 ring-red-300'
+                    : 'bg-slate-900 text-white dark:bg-slate-800'
+                }`}
+              >
+                <Clock className="size-3.5 sm:size-4 shrink-0" />
+                <span suppressHydrationWarning>{formatTimer(timeLeftMs)}</span>
+              </div>
+
+              {/* Mobile Palette Button */}
+              <button
+                type="button"
+                onClick={() => setIsMobilePaletteOpen(true)}
+                className="lg:hidden flex items-center gap-1 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 px-2.5 py-1.5 text-xs font-semibold border border-slate-200 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-700 transition whitespace-nowrap shrink-0"
+                title="Mục lục câu hỏi"
+              >
+                <Grid className="size-3.5 shrink-0" />
+                <span className="text-[11px] tabular-nums">{answeredCount}/{shuffledQuestions.length}</span>
+              </button>
             </div>
 
-            {/* Mobile Palette Button */}
-            <button
-              type="button"
-              onClick={() => setIsMobilePaletteOpen(true)}
-              className="lg:hidden flex items-center gap-1 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 px-2 py-1.5 text-xs font-semibold border border-slate-200 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-700 transition"
-              title="Mục lục câu hỏi"
-            >
-              <Grid className="size-3.5" />
-              <span className="text-[11px]">{answeredCount}/{shuffledQuestions.length}</span>
-            </button>
-
-            {/* Submit Button */}
-            <Button
-              onClick={() => setIsSubmitModalOpen(true)}
-              disabled={isSubmitting}
-              className="gap-1.5 bg-[#154C99] hover:bg-[#0F3D8A] dark:bg-[#1E5BBB] dark:hover:bg-[#154C99] text-white shadow-xs text-xs sm:text-sm"
-            >
-              <Send className="size-3.5" />
-              <span>Nộp bài</span>
-            </Button>
-            <ThemeToggle />
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              {/* Submit Button */}
+              <Button
+                onClick={() => setIsSubmitModalOpen(true)}
+                disabled={isSubmitting}
+                className="gap-1.5 bg-[#154C99] hover:bg-[#0F3D8A] dark:bg-[#1E5BBB] dark:hover:bg-[#154C99] text-white shadow-xs text-xs sm:text-sm px-3 sm:px-4 whitespace-nowrap"
+              >
+                <Send className="size-3.5 shrink-0" />
+                <span>Nộp bài</span>
+              </Button>
+              <ThemeToggle />
+            </div>
           </div>
         </div>
       </header>
 
       {/* Main Exam Area */}
-      <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
-        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
+      <div className="mx-auto max-w-7xl px-3.5 py-4 sm:px-6 sm:py-6 lg:px-8">
+        <div className="grid grid-cols-1 gap-5 sm:gap-6 lg:grid-cols-[minmax(0,1fr)_300px] w-full min-w-0">
           {/* Questions Container (Left / Center) */}
-          <main className="space-y-6">
+          <main className="min-w-0 w-full space-y-5 sm:space-y-6">
             {cleanExamInstructions(exam.instructions) && (
               <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111C2D] p-4 text-xs text-slate-600 dark:text-slate-300 shadow-2xs">
                 <span className="font-bold text-slate-800 dark:text-white">Hướng dẫn bài thi:</span>{' '}
@@ -947,7 +952,7 @@ export function ExamTakingClient({
       {isMobilePaletteOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex flex-col justify-end bg-black/60 backdrop-blur-xs animate-in fade-in">
           <div className="fixed inset-0" onClick={() => setIsMobilePaletteOpen(false)} aria-hidden="true" />
-          <div className="relative z-10 w-full max-h-[80vh] overflow-y-auto rounded-t-3xl border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111C2D] text-slate-900 dark:text-slate-100 p-5 shadow-2xl animate-in slide-in-from-bottom duration-200">
+          <div className="relative z-10 w-full max-h-[80dvh] overflow-y-auto rounded-t-3xl border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111C2D] text-slate-900 dark:text-slate-100 p-5 shadow-2xl animate-in slide-in-from-bottom duration-200">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
               <div>
                 <h2 className="text-sm font-bold text-slate-900 dark:text-white">Mục lục câu hỏi</h2>
@@ -1018,8 +1023,8 @@ export function ExamTakingClient({
 
       {/* Manual Submit Confirmation Dialog */}
       {isSubmitModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs animate-in fade-in">
-          <div className="w-full max-w-md rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111C2D] text-slate-900 dark:text-slate-100 p-6 shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 sm:p-4 backdrop-blur-xs animate-in fade-in">
+          <div className="w-[calc(100vw-1.5rem)] sm:w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111C2D] text-slate-900 dark:text-slate-100 p-5 sm:p-6 shadow-2xl">
             <div className="flex items-center gap-3">
               <span className="grid size-10 place-items-center rounded-xl bg-blue-100 dark:bg-blue-950 text-blue-800 dark:text-blue-300">
                 <Send className="size-5" />

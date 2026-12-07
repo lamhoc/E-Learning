@@ -88,7 +88,7 @@ export function StudentResultsClient({
   return (
     <div className="space-y-6">
       {/* 4 Thẻ KPI Tổng quan — đọc trực tiếp từ Single Source of Truth */}
-      <div className="grid grid-cols-1 gap-3 xl:gap-4 sm:grid-cols-2 xl:grid-cols-4 items-stretch w-full min-w-0">
+      <div className="grid grid-cols-1 gap-3 xl:gap-4 sm:grid-cols-2 xl:grid-cols-4 items-stretch justify-items-stretch w-full min-w-0">
         <Card className="h-full w-full min-w-0 flex flex-col justify-between rounded-2xl border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111C2D]">
           <CardContent className="flex items-center gap-3 p-4 h-full min-w-0">
             <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400">
@@ -194,51 +194,53 @@ export function StudentResultsClient({
         </div>
 
         {activeTab === 'exams' && (
-          <div className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111C2D] p-1 text-xs">
-            <button
-              type="button"
-              onClick={() => setExamFilter('all')}
-              className={`rounded-md px-3 py-1 font-medium whitespace-nowrap shrink-0 transition cursor-pointer ${
-                examFilter === 'all'
-                  ? 'bg-blue-600 text-white font-semibold'
-                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-              }`}
-            >
-              Tất cả ({examResults.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setExamFilter('passed')}
-              className={`rounded-md px-3 py-1 font-medium whitespace-nowrap shrink-0 transition cursor-pointer ${
-                examFilter === 'passed'
-                  ? 'bg-emerald-600 text-white font-semibold'
-                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-              }`}
-            >
-              Đạt (≥5.0) ({stats.passedAttemptCount})
-            </button>
-            <button
-              type="button"
-              onClick={() => setExamFilter('failed')}
-              className={`rounded-md px-3 py-1 font-medium whitespace-nowrap shrink-0 transition cursor-pointer ${
-                examFilter === 'failed'
-                  ? 'bg-rose-600 text-white font-semibold'
-                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-              }`}
-            >
-              Chưa đạt (&lt;5.0) ({stats.failedAttemptCount})
-            </button>
-            <button
-              type="button"
-              onClick={() => setExamFilter('pending')}
-              className={`rounded-md px-3 py-1 font-medium whitespace-nowrap shrink-0 transition cursor-pointer ${
-                examFilter === 'pending'
-                  ? 'bg-amber-600 text-white font-semibold'
-                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-              }`}
-            >
-              Chờ chấm ({stats.pendingAttemptCount})
-            </button>
+          <div className="w-full lg:w-auto max-w-full overflow-x-auto no-scrollbar">
+            <div className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111C2D] p-1 text-xs shrink-0">
+              <button
+                type="button"
+                onClick={() => setExamFilter('all')}
+                className={`rounded-md px-3 py-1 font-medium whitespace-nowrap shrink-0 transition cursor-pointer ${
+                  examFilter === 'all'
+                    ? 'bg-blue-600 text-white font-semibold'
+                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                }`}
+              >
+                Tất cả ({examResults.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setExamFilter('passed')}
+                className={`rounded-md px-3 py-1 font-medium whitespace-nowrap shrink-0 transition cursor-pointer ${
+                  examFilter === 'passed'
+                    ? 'bg-emerald-600 text-white font-semibold'
+                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                }`}
+              >
+                Đạt (≥5.0) ({stats.passedAttemptCount})
+              </button>
+              <button
+                type="button"
+                onClick={() => setExamFilter('failed')}
+                className={`rounded-md px-3 py-1 font-medium whitespace-nowrap shrink-0 transition cursor-pointer ${
+                  examFilter === 'failed'
+                    ? 'bg-rose-600 text-white font-semibold'
+                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                }`}
+              >
+                Chưa đạt (&lt;5.0) ({stats.failedAttemptCount})
+              </button>
+              <button
+                type="button"
+                onClick={() => setExamFilter('pending')}
+                className={`rounded-md px-3 py-1 font-medium whitespace-nowrap shrink-0 transition cursor-pointer ${
+                  examFilter === 'pending'
+                    ? 'bg-amber-600 text-white font-semibold'
+                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                }`}
+              >
+                Chờ chấm ({stats.pendingAttemptCount})
+              </button>
+            </div>
           </div>
         )}
       </div>

@@ -417,7 +417,7 @@ export function ChatComposer({
       </div>
 
       <p
-        className={`mt-1.5 text-center text-slate-500 dark:text-slate-400 ${
+        className={`hidden sm:block mt-1.5 text-center text-slate-500 dark:text-slate-400 ${
           variant === 'compact' ? 'text-[10px]' : 'text-[11px]'
         }`}
       >

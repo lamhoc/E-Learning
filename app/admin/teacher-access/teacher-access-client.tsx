@@ -161,7 +161,7 @@ export function TeacherAccessClient({
   return (
     <div className="space-y-6">
       {/* 4 thẻ KPI lớn */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 items-stretch gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 items-stretch justify-items-stretch gap-3 sm:gap-4 w-full min-w-0">
         <Card className="h-full flex flex-col justify-between rounded-2xl border-slate-200 dark:border-slate-800 shadow-xs bg-white dark:bg-[#111C2D]">
           <CardContent className="h-full p-5 flex items-center justify-between">
             <div>
@@ -287,28 +287,30 @@ export function TeacherAccessClient({
                   </CardDescription>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-                  <div className="inline-flex h-10 items-center rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 p-1 shrink-0">
-                    {(
-                      [
-                        { key: 'all', label: `Tất cả (${totalCount})`, active: '!bg-blue-600 shadow-blue-600/30' },
-                        { key: 'active', label: `Hoạt động (${activeCount})`, active: '!bg-blue-600 shadow-blue-600/30' },
-                        { key: 'blocked', label: `Bị khóa (${blockedCount})`, active: '!bg-rose-600 shadow-rose-600/30' },
-                      ] as const
-                    ).map((item) => (
-                      <button
-                        key={item.key}
-                        type="button"
-                        onClick={() => setStatusFilter(item.key)}
-                        className={`h-full whitespace-nowrap shrink-0 rounded-md px-3 text-xs font-semibold transition cursor-pointer ${
-                          statusFilter === item.key
-                            ? `${item.active} !text-white shadow-md`
-                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                        }`}
-                      >
-                        {item.label}
-                      </button>
-                    ))}
+                <div className="flex flex-wrap items-center gap-2.5 w-full lg:w-auto min-w-0">
+                  <div className="w-full sm:w-auto max-w-full overflow-x-auto no-scrollbar">
+                    <div className="inline-flex h-10 items-center rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 p-1 shrink-0">
+                      {(
+                        [
+                          { key: 'all', label: `Tất cả (${totalCount})`, active: '!bg-blue-600 shadow-blue-600/30' },
+                          { key: 'active', label: `Hoạt động (${activeCount})`, active: '!bg-blue-600 shadow-blue-600/30' },
+                          { key: 'blocked', label: `Bị khóa (${blockedCount})`, active: '!bg-rose-600 shadow-rose-600/30' },
+                        ] as const
+                      ).map((item) => (
+                        <button
+                          key={item.key}
+                          type="button"
+                          onClick={() => setStatusFilter(item.key)}
+                          className={`h-full whitespace-nowrap shrink-0 rounded-md px-3 text-xs font-semibold transition cursor-pointer ${
+                            statusFilter === item.key
+                              ? `${item.active} !text-white shadow-md`
+                              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                          }`}
+                        >
+                          {item.label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
 
                   <div className="relative w-full sm:w-56 xl:w-64 shrink-0">

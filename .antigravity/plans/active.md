@@ -1134,3 +1134,25 @@
   - [x] **Mục tiêu 4 (Kiểm chứng `tsc`, `build`, KaTeX & Local Commit)**:
     + Kiểm chứng `test-phase94-katex.ts` PASS (render `$2x^2 - 5x + 2 = 0$` sang KaTeX HTML sạch 0 delimiter thô), kiểm toán Server/Client 214 file 0 lỗi, `npx tsc --noEmit` 0 lỗi và `npm run build` 0 lỗi.
     + Tạo Local Commit an toàn (TUYỆT ĐỐI không `git push`) và ghi nhận commit hash rút gọn cạnh tiêu đề Phase 94.
+
+- [x] **Phase 95**: Sửa triệt để lỗi co hẹp thẻ KPI/Card & lệch bố cục giao diện điện thoại ở cả 3 phân hệ (Admin, Giảng viên, Sinh viên) + trang công khai (`/`, `/login`, `/register`), tổng rà soát responsive Mobile (`360px`, `375px`, `390px`, `430px`) không ảnh hưởng Desktop (`1280px`, `1440px`):
+  - **Nguyên nhân gốc đã xác định**:
+    1. `components/ui/card.tsx` thiếu `w-full min-w-0` mặc định; khi `app/teacher/dashboard/page.tsx` và `app/student/dashboard/page.tsx` bọc `<MetricCard>` (`<Card>`) trong `<Link className="flex h-full w-full min-w-0">` / `<div className="flex ...">` (flexbox hàng ngang), `<Card>` bị co theo độ dài chữ thay vì giãn đầy 100% chiều rộng cột trên Mobile.
+    2. Header trang chủ `app/page.tsx` chưa tối ưu khoảng đệm/nút cho màn 360px–375px; một số cụm bộ lọc (`subjects-manager-client.tsx`, `student-table-client.tsx`, `teacher-access-client.tsx`, `student-results-client.tsx`) cần bọc cuộn ngang cục bộ `max-w-full overflow-x-auto no-scrollbar` và `whitespace-nowrap`.
+    3. 3 Shell (`AdminShell`, `TeacherShell`, `StudentShell`) chưa khóa cuộn nền (`html` + `body`) khi mở Mobile Drawer và nút trong Drawer cần `min-h-[44px]` chuẩn chạm tay.
+    4. Một số Modal (`exam-answer-review-modal.tsx`, `alert-dialog.tsx`, `dialog.tsx`, `upload-document-modal.tsx`, `ai-generator-modal.tsx`) cần chuẩn hóa `max-h-[90dvh]` và padding gọn trên Mobile.
+    5. Thanh header phòng thi (`components/student/exam-taking-client.tsx`) dồn nhiều badge/nút trên 1 hàng ở 360px; `.katex-display` cần `max-width: 100%` chống tràn ngang công thức dài.
+  - [x] **Mục tiêu 1 (Sửa tận gốc co hẹp KPI & Card toàn hệ thống)**:
+    + Bổ sung `w-full min-w-0` vào `Card` (`components/ui/card.tsx`), bổ sung `w-full flex-1 min-w-0` + `justify-items-stretch` cho mọi lưới KPI & Card ở `/teacher/dashboard`, `/student/dashboard`, `/admin`, `/admin/teacher-access`, `/admin/student-management`, `/admin/subjects`, `/teacher/exams`, `/teacher/grading`, `/teacher/questions`, `/student/results`.
+  - [x] **Mục tiêu 2 (Chuẩn hóa Mobile Topbar, Drawer Sidebar & Trang công khai)**:
+    + Khóa cuộn nền (`html` + `body`) khi mở Drawer + chuẩn cảm ứng `min-h-[44px]` trên `AdminShell`, `TeacherShell`, `StudentShell`, đảm bảo topbar gọn không tràn ở `360px`.
+    + Tối ưu header và khoảng đệm trang công khai `app/page.tsx` ở `360px`–`375px`.
+  - [x] **Mục tiêu 3 (Header trang, Bộ lọc, Bảng, Modal, Phòng thi & Gia sư AI trên Mobile)**:
+    + Chuẩn hóa bộ lọc cuộn ngang cục bộ (`overflow-x-auto no-scrollbar`, `whitespace-nowrap`) và ô tìm kiếm `w-full sm:w-...` ở Admin/Teacher/Student.
+    + Kiểm tra & chuẩn hóa wrapper cuộn ngang cho 100% bảng (`student-exam-history-table.tsx`, `roster-manager.tsx`, `components/ui/table.tsx`).
+    + Chuẩn hóa Modal (`dialog.tsx`, `alert-dialog.tsx`, `exam-answer-review-modal.tsx`, `upload-document-modal.tsx`, `ai-generator-modal.tsx`) với `max-h-[90dvh]` & `w-[calc(100vw-1.5rem)]`.
+    + Tối ưu header phòng thi `exam-taking-client.tsx` cho 360px + `min-w-0` + KaTeX `max-width: 100%` (`app/globals.css`) + `100dvh` trên AI Tutor loading & composer.
+  - [x] **Mục tiêu 4 (Kiểm chứng tự động 360px/375px & 1280px, Build, Push & Restart Server)**:
+    + Chạy `npx tsc --noEmit` (0 lỗi) và `npm run build` (0 lỗi, 32/32 static + toàn bộ dynamic routes).
+    + Kiểm chứng trực tiếp trên trình duyệt (Mobile `360x800`, `375x812` & Desktop `1280x800`) đủ 3 vai trò + trang công khai: 100% trang 0px tràn ngang (`scrollWidth <= innerWidth`), 100% thẻ KPI giãn đều `332px`/`328px` tại `375px` và `317px` tại `360px`, Desktop `1280x800` nguyên vẹn, 0 Console Error, 0 HTTP >= 400.
+    + Tạo Local Commit, cập nhật commit hash cạnh Phase 95, `git push origin main` theo lệnh người dùng và kích hoạt restart server.

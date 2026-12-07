@@ -124,7 +124,7 @@ export function GradingQueueClient({
   return (
     <div className="space-y-6">
       {/* ── Metric Summary Cards ── */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 items-stretch w-full min-w-0">
+      <div className="grid grid-cols-1 gap-3 sm:gap-4 sm:grid-cols-2 lg:grid-cols-3 items-stretch justify-items-stretch w-full min-w-0">
         <Card className="h-full flex flex-col justify-between rounded-2xl border-amber-200/80 dark:border-amber-800/60 bg-amber-50/40 dark:bg-amber-950/30 shadow-xs">
           <CardContent className="h-full flex items-center justify-between gap-3 p-5 min-w-0">
             <div className="min-w-0 flex-1">

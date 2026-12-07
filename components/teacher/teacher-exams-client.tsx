@@ -232,7 +232,7 @@ export function TeacherExamsClient({ exams }: Props) {
       )}
 
       {/* Metric Cards — tối ưu hiển thị trọn vẹn 100% chữ ở 1280x800 (Sidebar mở & thu gọn) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 xl:gap-4 w-full min-w-0 items-stretch">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 xl:gap-4 w-full min-w-0 items-stretch justify-items-stretch">
         <Card className="h-full w-full min-w-0 flex flex-col justify-between rounded-2xl border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111C2D] shadow-xs">
           <CardContent className="h-full flex items-center gap-3 p-4 min-w-0">
             <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-blue-500/15 text-blue-600 dark:text-blue-400">

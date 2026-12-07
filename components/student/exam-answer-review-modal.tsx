@@ -115,7 +115,7 @@ export function ExamAnswerReviewModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="exam-review-title"
-        className="relative z-10 w-full max-w-4xl max-h-[90vh] flex flex-col rounded-3xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#09111E] text-slate-900 dark:text-slate-100 shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200"
+        className="relative z-10 w-[calc(100vw-1.5rem)] sm:w-full max-w-4xl max-h-[90dvh] flex flex-col rounded-3xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#09111E] text-slate-900 dark:text-slate-100 shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200"
       >
         {/* Header */}
         <header className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0B1628] px-5 py-4 shrink-0">

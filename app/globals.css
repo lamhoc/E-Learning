@@ -189,11 +189,13 @@
   .katex {
     color: inherit;
     overflow: visible !important;
+    max-width: 100%;
   }
   .katex-html {
     overflow: visible !important;
   }
   .katex-display {
+    max-width: 100% !important;
     overflow-x: auto !important;
     overflow-y: hidden !important;
     padding: 0.5rem 0 !important;

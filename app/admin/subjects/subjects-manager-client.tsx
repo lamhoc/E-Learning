@@ -314,7 +314,7 @@ export function SubjectsManagerClient({
       )}
 
       {/* Metric Cards Banner */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3 items-stretch">
+      <div className="grid grid-cols-1 gap-3 sm:gap-4 sm:grid-cols-3 items-stretch justify-items-stretch w-full min-w-0">
         {/* Metric 1: Tổng số môn học */}
         <Card className="h-full flex flex-col justify-between rounded-2xl border border-border/80 shadow-xs bg-card dark:bg-[#111C2D]">
           <CardContent className="h-full p-5 flex items-center justify-between">
@@ -406,47 +406,49 @@ export function SubjectsManagerClient({
           </div>
 
           {/* Status Filter Buttons */}
-          <div className="flex rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 p-0.5">
-            <button
-              type="button"
-              onClick={() => setStatusFilter('all')}
-              className={`rounded-md px-2.5 py-1 text-xs font-semibold transition ${
-                statusFilter === 'all'
-                  ? '!bg-blue-600 !text-white shadow-md shadow-blue-600/30'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              Tất cả ({totalSubjects})
-            </button>
-            <button
-              type="button"
-              onClick={() => setStatusFilter('active')}
-              className={`rounded-md px-2.5 py-1 text-xs font-semibold transition ${
-                statusFilter === 'active'
-                  ? '!bg-blue-600 !text-white shadow-md shadow-blue-600/30'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              Đang mở ({activeCount})
-            </button>
-            <button
-              type="button"
-              onClick={() => setStatusFilter('archived')}
-              className={`rounded-md px-2.5 py-1 text-xs font-semibold transition ${
-                statusFilter === 'archived'
-                  ? '!bg-amber-600 !text-white shadow-md shadow-amber-600/30'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              Lưu trữ ({archivedCount})
-            </button>
+          <div className="w-full sm:w-auto max-w-full overflow-x-auto no-scrollbar">
+            <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 p-0.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setStatusFilter('all')}
+                className={`rounded-md px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0 transition cursor-pointer ${
+                  statusFilter === 'all'
+                    ? '!bg-blue-600 !text-white shadow-md shadow-blue-600/30'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                Tất cả ({totalSubjects})
+              </button>
+              <button
+                type="button"
+                onClick={() => setStatusFilter('active')}
+                className={`rounded-md px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0 transition cursor-pointer ${
+                  statusFilter === 'active'
+                    ? '!bg-blue-600 !text-white shadow-md shadow-blue-600/30'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                Đang mở ({activeCount})
+              </button>
+              <button
+                type="button"
+                onClick={() => setStatusFilter('archived')}
+                className={`rounded-md px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0 transition cursor-pointer ${
+                  statusFilter === 'archived'
+                    ? '!bg-amber-600 !text-white shadow-md shadow-amber-600/30'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                Lưu trữ ({archivedCount})
+              </button>
+            </div>
           </div>
         </div>
 
         {/* Add Subject Button */}
         <Button
           onClick={handleOpenAdd}
-          className="gap-2 bg-[#154C99] hover:bg-[#0F3D8A] text-white shadow-xs dark:bg-[#1E5BBB] dark:hover:bg-[#154C99]"
+          className="w-full sm:w-auto justify-center gap-2 bg-[#154C99] hover:bg-[#0F3D8A] text-white shadow-xs dark:bg-[#1E5BBB] dark:hover:bg-[#154C99] shrink-0"
         >
           <Plus className="size-4" />
           <span>Thêm môn học mới</span>

@@ -225,7 +225,7 @@ export function RosterManager({ classId, students }: { classId: string; students
 
         {currentPreview?.status === 'ready' && (
           <>
-            <div className="overflow-x-auto rounded-md border border-border">
+            <div className="w-full max-w-full overflow-x-auto overscroll-x-contain rounded-md border border-border">
               <table className="w-full min-w-[700px] text-left text-sm">
                 <thead className="bg-muted/40 text-xs uppercase text-muted-foreground">
                   <tr>
@@ -285,7 +285,7 @@ export function RosterManager({ classId, students }: { classId: string; students
             Lớp chưa có sinh viên.
           </p>
         ) : (
-          <div className="overflow-x-auto rounded-md border border-border">
+          <div className="w-full max-w-full overflow-x-auto overscroll-x-contain rounded-md border border-border">
             <table className="w-full min-w-[560px] text-left text-sm">
               <thead className="bg-muted/40 text-xs uppercase text-muted-foreground">
                 <tr>

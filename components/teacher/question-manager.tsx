@@ -158,7 +158,7 @@ export function QuestionManager({
   return (
     <div className="space-y-6">
       {/* Metrics Row */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-1 gap-3 sm:gap-4 sm:grid-cols-2 lg:grid-cols-4 items-stretch justify-items-stretch w-full min-w-0">
         {/* Metric 1: Tổng câu hỏi */}
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111C2D] p-5 shadow-xs">
           <div className="flex items-center justify-between">

@@ -91,11 +91,11 @@ export default async function AdminHubPage() {
       </section>
 
       {/* ─── Grid 2 Thẻ Quản Trị Lớn Chuẩn EdTech ──────────────────────────── */}
-      <section aria-label="Khu vực quản lý trung tâm" className="grid gap-4 sm:gap-6 md:grid-cols-2 items-stretch w-full min-w-0">
+      <section aria-label="Khu vực quản lý trung tâm" className="grid grid-cols-1 gap-4 sm:gap-6 md:grid-cols-2 items-stretch justify-items-stretch w-full min-w-0">
         {/* THẺ 1: QUẢN LÝ GIẢNG VIÊN */}
         <Link
           href="/admin/teacher-access"
-          className="group block h-full focus:outline-none"
+          className="group block w-full min-w-0 h-full focus:outline-none"
         >
           <Card className="h-full flex flex-col justify-between overflow-hidden border-border bg-card dark:bg-[#111C2D] transition-all duration-300 hover:-translate-y-1 hover:border-primary hover:shadow-xl">
             {/* Thanh màu nhận diện thương hiệu trên đầu thẻ */}
@@ -165,7 +165,7 @@ export default async function AdminHubPage() {
         {/* THẺ 2: QUẢN LÝ SINH VIÊN */}
         <Link
           href="/admin/student-management"
-          className="group block h-full focus:outline-none"
+          className="group block w-full min-w-0 h-full focus:outline-none"
         >
           <Card className="h-full flex flex-col justify-between overflow-hidden border-border bg-card dark:bg-[#111C2D] transition-all duration-300 hover:-translate-y-1 hover:border-primary hover:shadow-xl">
             {/* Thanh màu nhận diện thương hiệu trên đầu thẻ */}

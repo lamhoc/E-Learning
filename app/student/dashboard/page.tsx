@@ -148,15 +148,15 @@ function MetricCard({
   };
 
   return (
-    <Card className="h-full flex flex-col justify-between rounded-2xl transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111C2D]">
-      <CardContent className="flex min-h-[132px] h-full flex-col justify-between p-5">
-        <div className="flex items-start justify-between gap-4">
-          <p className="text-xs font-bold uppercase tracking-wide text-slate-600 dark:text-slate-200 leading-snug">{label}</p>
+    <Card className="flex-1 w-full min-w-0 h-full flex flex-col justify-between rounded-2xl transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111C2D]">
+      <CardContent className="flex min-h-[132px] h-full w-full flex-col justify-between p-4 sm:p-5">
+        <div className="flex items-start justify-between gap-3 w-full">
+          <p className="min-w-0 flex-1 text-xs font-bold uppercase tracking-wide text-slate-600 dark:text-slate-200 leading-snug">{label}</p>
           <span className={`grid size-10 shrink-0 place-items-center rounded-xl ${styles[tone].icon}`}>
             <Icon aria-hidden="true" className="size-5" />
           </span>
         </div>
-        <div className="mt-auto pt-2">
+        <div className="mt-auto pt-2 min-w-0">
           <p className={`text-3xl font-bold tabular-nums tracking-tight ${styles[tone].value}`}>
             {value}
           </p>
@@ -216,7 +216,7 @@ async function StudentDashboardDataContent() {
       )}
 
       {/* Metric Cards */}
-      <section aria-label="Chỉ số học tập" className="grid gap-3 sm:gap-4 sm:grid-cols-2 xl:grid-cols-4 items-stretch w-full min-w-0">
+      <section aria-label="Chỉ số học tập" className="grid grid-cols-1 gap-3 sm:gap-4 sm:grid-cols-2 xl:grid-cols-4 items-stretch justify-items-stretch w-full min-w-0">
         <Link href="/student/classes" className="flex h-full w-full min-w-0 text-left transition hover:opacity-95">
           <MetricCard
             label="Lớp đang tham gia"
@@ -260,7 +260,7 @@ async function StudentDashboardDataContent() {
         <p className="text-xs font-semibold uppercase tracking-widest text-slate-400">
           Khu vực học tập
         </p>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 items-stretch gap-4 w-full min-w-0">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 items-stretch justify-items-stretch gap-3 sm:gap-4 w-full min-w-0">
           {[
             {
               href: '/student/classes',
@@ -352,7 +352,7 @@ async function StudentDashboardDataContent() {
             detail="Hãy hoàn thành trước thời hạn đóng bài"
             action={{ label: 'Vào trang đề thi', href: '/student/exams' }}
           />
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 items-stretch">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 items-stretch justify-items-stretch w-full min-w-0">
             {data.openExams.slice(0, 3).map((exam) => {
               const progress = data.examProgressByExamId[exam.id];
               const isCompletedAll = Boolean(progress?.isCompletedAllAttempts);

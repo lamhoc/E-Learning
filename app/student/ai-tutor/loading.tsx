@@ -6,9 +6,9 @@ export default function StudentAiTutorLoading() {
       {/* Sidebar skeleton placeholder */}
       
 
-      <div className="flex h-screen flex-col overflow-hidden min-w-0">
+      <div className="flex h-[calc(100dvh-56px)] lg:h-screen flex-col overflow-hidden min-w-0">
         {/* Topbar skeleton */}
-        <header className="sticky top-0 z-20 border-b border-[#e2e8e2] bg-[#f8faf8]/95 px-5 py-3 backdrop-blur sm:px-8 lg:px-10 shrink-0">
+        <header className="sticky top-0 z-20 border-b border-border bg-card/90 dark:bg-[#0B1628]/95 px-4 py-3 backdrop-blur sm:px-8 lg:px-10 shrink-0">
           <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-4">
             <div className="flex items-center gap-3">
               <Skeleton className="size-8 rounded-lg" />
@@ -22,7 +22,7 @@ export default function StudentAiTutorLoading() {
         </header>
 
         {/* Chat area skeleton */}
-        <div className="flex-1 flex flex-col overflow-hidden h-[calc(100vh-61px)] bg-[#f8faf8]">
+        <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-[#f8faf8] dark:bg-[#09111E]">
           <div className="flex-1 px-4 py-6 sm:px-6 space-y-5 max-w-3xl mx-auto w-full">
             <div className="flex gap-3">
               <Skeleton className="size-8 rounded-full shrink-0" />

@@ -256,18 +256,18 @@ export function AIGeneratorModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 sm:p-4 backdrop-blur-xs animate-in fade-in">
-      <div className="relative flex max-h-[90dvh] w-[95vw] max-w-3xl flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-2xl">
+      <div className="relative flex max-h-[90dvh] w-[calc(100vw-1.5rem)] sm:w-[95vw] max-w-3xl flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-2xl">
         {/* Modal Header */}
-        <div className="flex items-center justify-between border-b border-border/80 bg-muted/30 px-6 py-4">
-          <div className="flex items-center gap-3">
-            <span className="grid size-10 place-items-center rounded-xl bg-gradient-to-br from-[#0A275C] to-[#154C99] text-[#FACC15] shadow-xs">
+        <div className="flex items-center justify-between gap-3 border-b border-border/80 bg-muted/30 px-4 py-3 sm:px-6 sm:py-4 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-[#0A275C] to-[#154C99] text-[#FACC15] shadow-xs">
               <Sparkles className="size-5" />
             </span>
-            <div>
-              <h2 className="text-base font-bold text-foreground sm:text-lg">
+            <div className="min-w-0">
+              <h2 className="text-sm sm:text-lg font-bold text-foreground truncate">
                 AI Sinh câu hỏi thông minh (Gemini & Groq)
               </h2>
-              <p className="text-xs text-muted-foreground">
+              <p className="text-xs text-muted-foreground line-clamp-2">
                 Tạo nhanh bộ câu hỏi khảo thí chuẩn xác bám sát 100% nội dung bài giảng và công thức KaTeX.
               </p>
             </div>
@@ -278,14 +278,14 @@ export function AIGeneratorModal({
             type="button"
             aria-label="Đóng"
             disabled={isGenerating || isSaving}
-            className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40"
+            className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40 shrink-0"
           >
             <X className="size-5" />
           </button>
         </div>
 
         {/* Modal Body */}
-        <div className="flex-1 overflow-y-auto p-6">
+        <div className="flex-1 overflow-y-auto p-4 sm:p-6">
           {saveSuccessMsg ? (
             <div className="flex flex-col items-center justify-center py-12 text-center animate-in zoom-in-95">
               <span className="grid size-14 place-items-center rounded-full bg-emerald-100 text-emerald-700">

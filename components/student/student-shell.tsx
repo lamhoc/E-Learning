@@ -82,6 +82,19 @@ export function StudentShell({ children, studentName = 'Sinh viên' }: StudentSh
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
+  // Khóa cuộn nền khi mở Mobile Drawer (khóa cả html & body, không gây giật layout)
+  useEffect(() => {
+    if (!isMobileOpen) return;
+    const prevBodyOverflow = document.body.style.overflow;
+    const prevHtmlOverflow = document.documentElement.style.overflow;
+    document.body.style.overflow = 'hidden';
+    document.documentElement.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevBodyOverflow;
+      document.documentElement.style.overflow = prevHtmlOverflow;
+    };
+  }, [isMobileOpen]);
+
   const toggleCollapse = () => {
     setIsCollapsed((prev) => {
       const next = !prev;
@@ -312,10 +325,12 @@ export function StudentShell({ children, studentName = 'Sinh viên' }: StudentSh
         {/* Sticky Topbar trên Mobile (< 1024px) */}
         <header
           className={cn(
-            isExamFullscreen ? 'hidden' : 'sticky top-0 z-40 h-14 bg-white/95 dark:bg-[#0B1628]/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 px-3 sm:px-6 flex items-center justify-between lg:hidden shrink-0'
+            isExamFullscreen
+              ? 'hidden'
+              : 'sticky top-0 z-40 h-14 w-full max-w-full bg-white/95 dark:bg-[#0B1628]/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 px-3 sm:px-6 flex items-center justify-between gap-2 lg:hidden shrink-0'
           )}
         >
-          <div className="flex items-center gap-3 min-w-0">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
             {/* Nút Hamburger Menu */}
             <button
               type="button"
@@ -336,7 +351,7 @@ export function StudentShell({ children, studentName = 'Sinh viên' }: StudentSh
             />
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <ThemeToggle />
             <div className="size-8 rounded-full bg-blue-600 font-bold text-xs text-white grid place-items-center shrink-0">
               {initials || 'SV'}
@@ -389,7 +404,7 @@ export function StudentShell({ children, studentName = 'Sinh viên' }: StudentSh
               type="button"
               onClick={() => setIsMobileOpen(false)}
               aria-label="Đóng menu"
-              className="grid size-8 place-items-center rounded-lg text-white/70 hover:text-white hover:bg-white/10 transition cursor-pointer"
+              className="grid size-10 place-items-center rounded-lg text-white/70 hover:text-white hover:bg-white/10 transition cursor-pointer shrink-0"
             >
               <X className="size-5" />
             </button>
@@ -405,7 +420,7 @@ export function StudentShell({ children, studentName = 'Sinh viên' }: StudentSh
                   href={item.href}
                   onClick={() => setIsMobileOpen(false)}
                   className={cn(
-                    'flex items-center gap-3 px-3.5 py-2.5 rounded-xl font-medium text-sm transition-all duration-150',
+                    'flex min-h-[44px] items-center gap-3 px-3.5 py-2.5 rounded-xl font-medium text-sm transition-all duration-150',
                     item.active
                       ? 'bg-blue-600 text-white font-semibold shadow-md shadow-blue-600/30 ring-1 ring-blue-400/40'
                       : 'text-white/80 hover:text-white hover:bg-white/10'

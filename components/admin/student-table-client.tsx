@@ -116,7 +116,7 @@ export function StudentTableClient({
   return (
     <div className="space-y-6">
       {/* 3 Metric Cards */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3 items-stretch">
+      <div className="grid grid-cols-1 gap-3 sm:gap-4 sm:grid-cols-3 items-stretch justify-items-stretch w-full min-w-0">
         {/* Card 1: Tổng sinh viên */}
         <Card className="h-full flex flex-col justify-between rounded-2xl border-slate-200 dark:border-slate-800 shadow-xs bg-white dark:bg-[#111C2D]">
           <CardContent className="h-full p-4 sm:p-5 flex items-center justify-between">
@@ -207,42 +207,44 @@ export function StudentTableClient({
             </div>
 
             {/* Thanh Tìm kiếm & Bộ lọc trạng thái */}
-            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <div className="flex flex-wrap items-center gap-2.5 w-full lg:w-auto min-w-0">
               {/* Filter Tabs */}
-              <div className="inline-flex h-10 items-center rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 p-1 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setStatusFilter('all')}
-                  className={`h-full whitespace-nowrap shrink-0 rounded-md px-3 text-xs font-semibold transition cursor-pointer ${
-                    statusFilter === 'all'
-                      ? '!bg-blue-600 !text-white shadow-md shadow-blue-600/30'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  Tất cả ({totalCount})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setStatusFilter('active')}
-                  className={`h-full whitespace-nowrap shrink-0 rounded-md px-3 text-xs font-semibold transition cursor-pointer ${
-                    statusFilter === 'active'
-                      ? '!bg-blue-600 !text-white shadow-md shadow-blue-600/30'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  Hoạt động ({activeCount})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setStatusFilter('blocked')}
-                  className={`h-full whitespace-nowrap shrink-0 rounded-md px-3 text-xs font-semibold transition cursor-pointer ${
-                    statusFilter === 'blocked'
-                      ? '!bg-rose-600 !text-white shadow-md shadow-rose-600/30'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  Bị khóa ({blockedCount})
-                </button>
+              <div className="w-full sm:w-auto max-w-full overflow-x-auto no-scrollbar">
+                <div className="inline-flex h-10 items-center rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 p-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setStatusFilter('all')}
+                    className={`h-full whitespace-nowrap shrink-0 rounded-md px-3 text-xs font-semibold transition cursor-pointer ${
+                      statusFilter === 'all'
+                        ? '!bg-blue-600 !text-white shadow-md shadow-blue-600/30'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    Tất cả ({totalCount})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setStatusFilter('active')}
+                    className={`h-full whitespace-nowrap shrink-0 rounded-md px-3 text-xs font-semibold transition cursor-pointer ${
+                      statusFilter === 'active'
+                        ? '!bg-blue-600 !text-white shadow-md shadow-blue-600/30'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    Hoạt động ({activeCount})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setStatusFilter('blocked')}
+                    className={`h-full whitespace-nowrap shrink-0 rounded-md px-3 text-xs font-semibold transition cursor-pointer ${
+                      statusFilter === 'blocked'
+                        ? '!bg-rose-600 !text-white shadow-md shadow-rose-600/30'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    Bị khóa ({blockedCount})
+                  </button>
+                </div>
               </div>
 
               {/* Search input */}

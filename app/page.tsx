@@ -100,12 +100,15 @@ const HOW_IT_WORKS = [
 
 export default function LandingPage() {
   return (
-    <div className="min-h-screen bg-background text-foreground transition-colors duration-200">
+    <div className="min-h-dvh w-full max-w-full overflow-x-clip bg-background text-foreground transition-colors duration-200">
       {/* ── Navbar ── */}
-      <header className="sticky top-0 z-50 border-b border-border bg-card/90 backdrop-blur-md dark:bg-[#111C2D]/90">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3 sm:px-6">
+      <header className="sticky top-0 z-50 w-full max-w-full border-b border-border bg-card/90 backdrop-blur-md dark:bg-[#111C2D]/90">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-3 py-2.5 sm:px-6 sm:py-3">
           {/* Logo LHU */}
-          <BrandLogo href="/" size="md" variant="plain" subtitle="E-Learning LHU" />
+          <div className="min-w-0 shrink">
+            <BrandLogo href="/" size="sm" variant="plain" subtitle="E-Learning LHU" className="sm:hidden" />
+            <BrandLogo href="/" size="md" variant="plain" subtitle="E-Learning LHU" className="hidden sm:flex" />
+          </div>
 
           {/* Nav links */}
           <nav className="hidden items-center gap-6 sm:flex">
@@ -130,20 +133,21 @@ export default function LandingPage() {
           </nav>
 
           {/* CTAs & Theme Toggle */}
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
             <ThemeToggle />
 
             <Link
               href="/login"
-              className="rounded-xl px-3.5 py-2 text-sm font-medium text-foreground transition hover:bg-muted"
+              className="whitespace-nowrap rounded-xl px-2.5 py-2 sm:px-3.5 text-xs sm:text-sm font-medium text-foreground transition hover:bg-muted"
             >
               Đăng nhập
             </Link>
             <Link
               href="/register/student"
-              className="rounded-xl bg-[#154C99] hover:bg-[#0A275C] dark:bg-[#2563EB] dark:hover:bg-[#1D4ED8] px-4 py-2 text-sm font-semibold text-white shadow-xs transition"
+              className="whitespace-nowrap rounded-xl bg-[#154C99] hover:bg-[#0A275C] dark:bg-[#2563EB] dark:hover:bg-[#1D4ED8] px-3 py-2 sm:px-4 text-xs sm:text-sm font-semibold text-white shadow-xs transition"
             >
-              Bắt đầu học ngay
+              <span className="sm:hidden">Bắt đầu</span>
+              <span className="hidden sm:inline">Bắt đầu học ngay</span>
             </Link>
           </div>
         </div>

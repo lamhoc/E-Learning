@@ -64,7 +64,7 @@ export function AlertDialogContent({
       {/* Popup / Dialog Card */}
       <div
         className={cn(
-          'relative z-10 w-full max-w-lg rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111C2D] text-slate-900 dark:text-white p-6 shadow-2xl transition-all animate-in zoom-in-95 duration-200',
+          'relative z-10 w-[calc(100vw-1.5rem)] sm:w-full max-w-lg max-h-[90dvh] overflow-y-auto rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111C2D] text-slate-900 dark:text-white p-5 sm:p-6 shadow-2xl transition-all animate-in zoom-in-95 duration-200',
           className
         )}
         {...props}

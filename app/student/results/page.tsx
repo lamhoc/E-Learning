@@ -16,18 +16,18 @@ export default async function StudentResultsPage() {
   const summary = await getStudentResultsSummary(user.id);
 
   return (
-    <div className="flex min-h-screen min-w-0 bg-slate-50 dark:bg-[#070D18]">
-      <main className="flex-1 min-w-0 p-4 sm:p-6 md:p-8 lg:p-10">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between border-b border-slate-200 dark:border-slate-800 pb-6 mb-8">
-          <div className="flex items-center gap-3">
-            <div className="grid size-12 place-items-center rounded-2xl bg-amber-600/10 dark:bg-amber-500/20 text-amber-600 dark:text-amber-400">
-              <Trophy className="size-6" />
+    <div className="w-full max-w-full min-w-0 overflow-x-clip bg-slate-50 dark:bg-[#070D18]">
+      <main className="w-full max-w-full min-w-0 p-4 sm:p-6 md:p-8 lg:p-10">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between border-b border-slate-200 dark:border-slate-800 pb-5 sm:pb-6 mb-6 sm:mb-8">
+          <div className="flex items-start sm:items-center gap-3 min-w-0">
+            <div className="grid size-11 sm:size-12 shrink-0 place-items-center rounded-2xl bg-amber-600/10 dark:bg-amber-500/20 text-amber-600 dark:text-amber-400">
+              <Trophy className="size-5.5 sm:size-6" />
             </div>
-            <div>
-              <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+            <div className="min-w-0">
+              <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white break-words">
                 Kết quả Học tập & Bảng điểm
               </h1>
-              <p className="text-sm text-slate-600 dark:text-slate-300">
+              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300">
                 Theo dõi tiến độ, lịch sử làm bài thi, điểm chính thức và bài tập đã nộp
               </p>
             </div>
