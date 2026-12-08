@@ -1252,7 +1252,7 @@
   - [x] **Mục tiêu 4 (Rà soát Git an toàn, Commit & `git push`)**:
     + Rà soát `git status`/`git diff` sạch 100%, commit Phase 104, ghi nhận commit hash vào `active.md` và `git push origin main` thành công.
 
-- [x] **Phase 105**: Sửa triệt để lỗi Mở Camera không hiện hình, Không nghe được âm thanh & Tổng quét sửa 100% bug Lớp học trực tuyến (WebRTC Video Call, Audio, Screen Share, Signaling, Attendance) — Kiểm thử thực nghiệm 2 trình duyệt 0 lỗi mới `git push`:
+- [x] **Phase 105 (Commit fb2d738)**: Sửa triệt để lỗi Mở Camera không hiện hình, Không nghe được âm thanh & Tổng quét sửa 100% bug Lớp học trực tuyến (WebRTC Video Call, Audio, Screen Share, Signaling, Attendance) — Kiểm thử thực nghiệm 2 trình duyệt 0 lỗi mới `git push`:
   - **Kết quả khảo sát & 13 nguyên nhân gốc rễ đã phát hiện và xử lý triệt để**:
     1. `pc.ontrack` (`components/live/live-room-client.tsx`) ghi đè toàn bộ `MediaStream` khi `event.streams` rỗng, khiến track video mới xóa mất track audio (hoặc ngược lại).
     2. Race condition giữa `bootstrapRoom()` (`getUserMedia`) và `pollSignals()`: `RTCPeerConnection` bị tạo `recvonly` trước khi có stream và không đẩy track lên peer đã tạo; đồng thời `POST /join` bị chặn chờ popup Camera/Micro.
