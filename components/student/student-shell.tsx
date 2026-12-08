@@ -18,6 +18,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Sparkles,
+  Video,
   X,
 } from 'lucide-react';
 import { ThemeToggle } from '@/components/theme-toggle';
@@ -147,6 +148,12 @@ export function StudentShell({ children, studentName = 'Sinh viên' }: StudentSh
       href: '/student/classes',
       icon: GraduationCap,
       active: isRouteActive('/student/classes'),
+    },
+    {
+      label: 'Lớp học trực tuyến',
+      href: '/student/live-classes',
+      icon: Video,
+      active: isRouteActive('/student/live-classes'),
     },
     {
       label: 'Tài liệu học tập',

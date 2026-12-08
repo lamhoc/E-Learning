@@ -21,6 +21,7 @@ import {
   Sparkles,
   Upload,
   Users,
+  Video,
   Zap,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
@@ -715,6 +716,15 @@ export default async function TeacherDashboardPage() {
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              <Link
+                href="/teacher/live-classes"
+                className={buttonVariants({
+                  className: 'gap-2 shadow-xs bg-blue-600 hover:bg-blue-700 text-white font-semibold',
+                })}
+              >
+                <Video className="size-4" />
+                <span>Lớp học trực tuyến</span>
+              </Link>
               <Link
                 href="/teacher/grading"
                 className={buttonVariants({

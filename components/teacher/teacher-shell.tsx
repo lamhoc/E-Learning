@@ -21,6 +21,7 @@ import {
   PanelLeftOpen,
   PenTool,
   Sparkles,
+  Video,
   X,
 } from 'lucide-react';
 import { ThemeToggle } from '@/components/theme-toggle';
@@ -31,6 +32,7 @@ export type TeacherShellRoute =
   | 'dashboard'
   | 'subjects'
   | 'classes'
+  | 'live-classes'
   | 'materials'
   | 'assignments'
   | 'questions'
@@ -149,6 +151,12 @@ export function TeacherShell({ children, teacherName = 'Giảng viên' }: Teache
       href: '/teacher/classes',
       icon: GraduationCap,
       active: isRouteActive('/teacher/classes'),
+    },
+    {
+      label: 'Lớp học trực tuyến',
+      href: '/teacher/live-classes',
+      icon: Video,
+      active: isRouteActive('/teacher/live-classes'),
     },
     {
       label: 'Tài liệu giảng dạy',

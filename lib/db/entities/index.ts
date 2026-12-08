@@ -13,6 +13,9 @@ export type ExamStatus = 'draft' | 'published' | 'closed' | 'archived';
 export type AttemptStatus = 'in_progress' | 'pending_grading' | 'completed' | 'voided';
 export type AiJobStatus = 'queued' | 'processing' | 'needs_review' | 'completed' | 'failed';
 export type TeacherApplicationStatus = 'pending' | 'approved' | 'rejected';
+export type LiveClassStatus = 'live' | 'ended';
+export type LiveClassRole = 'teacher' | 'student';
+export type LiveClassSignalType = 'offer' | 'answer' | 'ice' | 'media-state';
 
 export interface UserEntity {
   id: string;
@@ -771,6 +774,118 @@ export const AuthOtpSchema = new EntitySchema<AuthOtpEntity>({
   },
 });
 
+export interface LiveClassEntity {
+  id: string;
+  title: string;
+  class_id: string | null;
+  teacher_id: string;
+  room_code: string;
+  status: LiveClassStatus;
+  started_at: string;
+  ended_at: string | null;
+  duration_seconds: number;
+  participant_count: number;
+}
+
+export interface LiveClassParticipantEntity {
+  id: string;
+  session_id: string;
+  user_id: string;
+  full_name: string;
+  email: string;
+  student_code: string | null;
+  role: LiveClassRole;
+  joined_at: string;
+  left_at: string | null;
+  last_heartbeat_at: string;
+  duration_seconds: number;
+  is_online: boolean;
+}
+
+export interface LiveClassMessageEntity {
+  id: string;
+  session_id: string;
+  sender_id: string;
+  sender_name: string;
+  sender_role: LiveClassRole;
+  content: string;
+  created_at: string;
+}
+
+export interface LiveClassSignalEntity {
+  id: string;
+  session_id: string;
+  from_user_id: string;
+  to_user_id: string;
+  signal_type: LiveClassSignalType;
+  payload: string;
+  created_at: string;
+}
+
+export const LiveClassSchema = new EntitySchema<LiveClassEntity>({
+  name: 'LiveClass',
+  tableName: 'live_classes',
+  columns: {
+    id: { type: 'uniqueidentifier', primary: true, generated: 'uuid', transformer: uuidTransformer },
+    title: { type: 'nvarchar', length: 255 },
+    class_id: { type: 'uniqueidentifier', nullable: true, transformer: uuidTransformer },
+    teacher_id: { type: 'uniqueidentifier', transformer: uuidTransformer },
+    room_code: { type: 'nvarchar', length: 32 },
+    status: { type: 'nvarchar', length: 20, default: 'live' },
+    started_at: { type: 'datetime2', transformer: isoDateTransformer },
+    ended_at: { type: 'datetime2', nullable: true, transformer: isoDateTransformer },
+    duration_seconds: { type: 'int', default: 0 },
+    participant_count: { type: 'int', default: 0 },
+  },
+});
+
+export const LiveClassParticipantSchema = new EntitySchema<LiveClassParticipantEntity>({
+  name: 'LiveClassParticipant',
+  tableName: 'live_class_participants',
+  columns: {
+    id: { type: 'uniqueidentifier', primary: true, generated: 'uuid', transformer: uuidTransformer },
+    session_id: { type: 'uniqueidentifier', transformer: uuidTransformer },
+    user_id: { type: 'uniqueidentifier', transformer: uuidTransformer },
+    full_name: { type: 'nvarchar', length: 255 },
+    email: { type: 'nvarchar', length: 255 },
+    student_code: { type: 'nvarchar', length: 50, nullable: true },
+    role: { type: 'nvarchar', length: 20 },
+    joined_at: { type: 'datetime2', transformer: isoDateTransformer },
+    left_at: { type: 'datetime2', nullable: true, transformer: isoDateTransformer },
+    last_heartbeat_at: { type: 'datetime2', transformer: isoDateTransformer },
+    duration_seconds: { type: 'int', default: 0 },
+    is_online: { type: 'bit', default: true },
+  },
+});
+
+export const LiveClassMessageSchema = new EntitySchema<LiveClassMessageEntity>({
+  name: 'LiveClassMessage',
+  tableName: 'live_class_messages',
+  columns: {
+    id: { type: 'uniqueidentifier', primary: true, generated: 'uuid', transformer: uuidTransformer },
+    session_id: { type: 'uniqueidentifier', transformer: uuidTransformer },
+    sender_id: { type: 'uniqueidentifier', transformer: uuidTransformer },
+    sender_name: { type: 'nvarchar', length: 255 },
+    sender_role: { type: 'nvarchar', length: 20 },
+    content: { type: 'nvarchar', length: 'MAX' },
+    created_at: { type: 'datetime2', transformer: isoDateTransformer },
+  },
+});
+
+export const LiveClassSignalSchema = new EntitySchema<LiveClassSignalEntity>({
+  name: 'LiveClassSignal',
+  tableName: 'live_class_signals',
+  columns: {
+    id: { type: 'uniqueidentifier', primary: true, generated: 'uuid', transformer: uuidTransformer },
+    session_id: { type: 'uniqueidentifier', transformer: uuidTransformer },
+    from_user_id: { type: 'nvarchar', length: 64 },
+    to_user_id: { type: 'nvarchar', length: 64 },
+    signal_type: { type: 'nvarchar', length: 24 },
+    payload: { type: 'nvarchar', length: 'MAX' },
+    created_at: { type: 'datetime2', transformer: isoDateTransformer },
+  },
+});
+
 export const ALL_ENTITY_SCHEMAS = [
   UserSchema,
   ProfileSchema,
@@ -801,4 +916,8 @@ export const ALL_ENTITY_SCHEMAS = [
   AssignmentSchema,
   AssignmentSubmissionSchema,
   AuthOtpSchema,
+  LiveClassSchema,
+  LiveClassParticipantSchema,
+  LiveClassMessageSchema,
+  LiveClassSignalSchema,
 ];

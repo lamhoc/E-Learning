@@ -16,6 +16,7 @@ import {
   Lock,
   Sparkles,
   Trophy,
+  Video,
 } from 'lucide-react';
 import { getCurrentProfile } from '@/lib/auth-cache';
 import { NotificationBell } from '@/components/layout/notification-bell';
@@ -260,8 +261,18 @@ async function StudentDashboardDataContent() {
         <p className="text-xs font-semibold uppercase tracking-widest text-slate-400">
           Khu vực học tập
         </p>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 items-stretch justify-items-stretch gap-3 sm:gap-4 w-full min-w-0">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 items-stretch justify-items-stretch gap-3 sm:gap-4 w-full min-w-0">
           {[
+            {
+              href: '/student/live-classes',
+              title: 'Lớp học trực tuyến',
+              description: 'Tham gia lớp học video trực tuyến, theo dõi bài giảng trình chiếu và trao đổi trực tiếp.',
+              footer: 'Xem phòng đang mở',
+              Icon: Video,
+              iconClass:
+                'bg-rose-500/15 text-rose-600 dark:text-rose-400 group-hover:bg-rose-600 group-hover:text-white',
+              footerClass: 'text-rose-700 dark:text-rose-400',
+            },
             {
               href: '/student/classes',
               title: 'Lớp học của tôi',

@@ -27,6 +27,7 @@ export const config = {
     '/teacher/:path*',
     '/student/:path*',
     '/admin/:path*',
+    '/live/:path*',
     '/register/teacher/pending',
   ],
 };
