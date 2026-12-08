@@ -1229,7 +1229,7 @@
     + `npx.cmd tsc --noEmit` đạt **0 lỗi**; `npm.cmd run build` thành công 100% (**0 lỗi**, 32/32 static + toàn bộ dynamic routes bao gồm `/admin/profile`, `/teacher/profile`, `/student/profile`, `/profile`, `/api/profile`, `/api/profile/change-password`).
     + Tạo Local Commit an toàn (TUYỆT ĐỐI không `git push`) và ghi nhận mã commit hash rút gọn cạnh tiêu đề Phase 103.
 
-- [x] **Phase 104**: Nâng cấp toàn bộ AI Chat — Hiển thị link nhấp chuột trực tiếp, nâng cấp độ chính xác thông tin (~99% chống bịa đặt & chống link giả 404) & kiểm thử thực nghiệm 0 lỗi trước khi `git push`:
+- [x] **Phase 104 (Commit 116e123)**: Nâng cấp toàn bộ AI Chat — Hiển thị link nhấp chuột trực tiếp, nâng cấp độ chính xác thông tin (~99% chống bịa đặt & chống link giả 404) & kiểm thử thực nghiệm 0 lỗi trước khi `git push`:
   - **Kết quả khảo sát & Benchmark thực tế**:
     + Toàn bộ 3 khung AI Chat (`/student/ai-tutor`, `/teacher/ai-tutor` qua `components/chat/ai-tutor-workspace.tsx` và Ngăn kéo `Gia sư AI chữa đề` qua `components/student/exam-tutor-drawer.tsx`) cùng dùng chung `components/chat/ChatMessageRenderer.tsx` và `components/ui/math-text.tsx`.
     + Probe mạng trực tiếp các Open APIs công khai (không cần API key, không anti-bot): `vi.wikipedia.org/w/api.php` (200 OK với `User-Agent` chuẩn Wikimedia), `en.wikipedia.org/w/api.php`, `vi.wikisource.org/w/api.php`, `developer.mozilla.org/api/v1/search`, `learn.microsoft.com/api/search`, `openlibrary.org/search.json`, `archive.org/advancedsearch.php`.
