@@ -1202,7 +1202,7 @@
   - [x] **Mục tiêu 6 (Rà soát Git an toàn & Local Commit — KHÔNG `git push`)**:
     + Đã tạo local commit `55c8ed7` sạch đẹp (không `git push`) và ghi nhận commit hash cạnh tiêu đề Phase 102.
 
-- [x] **Phase 103**: Xây dựng tính năng Cập nhật Thông tin Cá nhân (Họ tên, SĐT) & Đổi Mật khẩu trong trang Profile dùng chung cho cả 3 vai trò (Admin, Giảng viên, Sinh viên):
+- [x] **Phase 103 (Commit c239d7b)**: Xây dựng tính năng Cập nhật Thông tin Cá nhân (Họ tên, SĐT) & Đổi Mật khẩu trong trang Profile dùng chung cho cả 3 vai trò (Admin, Giảng viên, Sinh viên):
   - **Kết quả khảo sát hiện trạng**:
     + CSDL SQL Server `AutoBankELearning` (`lib/db/data-source.ts`, `lib/db/entities/index.ts`, `sql/001_init_sqlserver2019.sql`): Bảng `dbo.users` lưu `id`, `email`, `password_hash`, `is_blocked`, `banned_until`, `created_at`, `updated_at`; bảng `dbo.profiles` lưu `id`, `full_name`, `student_code`, `created_at`, `updated_at` — **chưa có cột `phone`**.
     + Cơ chế xác thực (`lib/auth/session.ts`, `lib/auth-cache.ts`, `app/api/auth/login/route.ts`): Custom JWT HS256 (`jose`) lưu trong cookie HTTP-only `autobank_session`, payload `{ sub, email, role }`. `getCurrentUser()` luôn đọc lại `profiles.full_name` từ SQL Server.
