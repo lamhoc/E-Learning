@@ -34,7 +34,7 @@ type IncomingChatMessage = {
   images?: AiImageInput[];
 };
 
-const MAX_MESSAGES = 25;
+const MAX_MESSAGES = 40;
 const MAX_MESSAGE_LENGTH = 8000;
 
 function isValidExamContext(value: unknown): value is ExamContextPayload {
@@ -257,7 +257,7 @@ QUY TẮC TRÌNH BÀY & TOÁN HỌC:
     }),
   ];
 
-  const requestTimeoutMs = requestHasImages ? 20000 : 10000;
+  const requestTimeoutMs = requestHasImages ? 20000 : 15000;
 
   // 3. Xử lý Streaming (SSE) nếu client yêu cầu
   if (isStreamRequested && !requestHasImages) {

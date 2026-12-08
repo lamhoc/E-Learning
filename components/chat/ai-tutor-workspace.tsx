@@ -25,6 +25,12 @@ import {
   type ChatImageAttachment,
 } from '@/lib/chat-attachments';
 import { extractTextFromImagesClient } from '@/lib/client-ocr';
+import {
+  clearChatHistory,
+  loadChatHistory,
+  saveChatHistory,
+  type PersistedChatMessage,
+} from '@/lib/chat-history-storage';
 
 export type TutorSuggestion = {
   icon: string;
@@ -75,7 +81,7 @@ function buildCleanApiPayload(list: UiChatMessage[]): ApiChatMessage[] {
     (m) => !m.isError && (m.content.trim().length > 0 || (m.images && m.images.length > 0)),
   );
 
-  let sliced = validList.slice(-8);
+  let sliced = validList.slice(-12);
   while (sliced.length > 0 && sliced[0].role === 'assistant') {
     sliced = sliced.slice(1);
   }
@@ -125,6 +131,23 @@ function buildCleanApiPayload(list: UiChatMessage[]): ApiChatMessage[] {
   });
 }
 
+function toPersistedMessages(list: UiChatMessage[]): PersistedChatMessage[] {
+  return list
+    .filter(
+      (m) =>
+        !m.isError &&
+        (m.content.trim().length > 0 || (Array.isArray(m.images) && m.images.length > 0)),
+    )
+    .map((m) => ({
+      id: m.id,
+      role: m.role,
+      content: m.content,
+      ...(m.images && m.images.length > 0 ? { images: m.images } : {}),
+      ...(m.ocrContext ? { ocrContext: m.ocrContext } : {}),
+      ...(m.isTruncated ? { isTruncated: true } : {}),
+    }));
+}
+
 export function AiTutorWorkspace({
   role,
   subtitle,
@@ -134,6 +157,8 @@ export function AiTutorWorkspace({
   placeholder,
   suggestions,
 }: AiTutorWorkspaceProps) {
+  const chatScope = role === 'teacher' ? 'teacher_ai_tutor' : 'student_ai_tutor';
+
   // Mảng messages CHỈ chứa tin nhắn hội thoại thực tế (tách hoàn toàn lời chào khỏi mảng gửi lên API)
   const [messages, setMessages] = useState<UiChatMessage[]>([]);
   const [input, setInput] = useState('');
@@ -160,25 +185,70 @@ export function AiTutorWorkspace({
 
   const bottomRef = useRef<HTMLDivElement>(null);
   const inFlightRef = useRef(false);
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const sessionEpochRef = useRef(0);
+  const userIdentifierRef = useRef<string>('');
+  const messagesRef = useRef<UiChatMessage[]>([]);
+  const hasHydratedHistoryRef = useRef(false);
 
-  // Nạp tên người dùng hiển thị trên màn hình chào
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
+
+  function persistCleanHistory(nextList: UiChatMessage[]) {
+    const uid = userIdentifierRef.current;
+    if (!uid) return;
+    const clean = toPersistedMessages(nextList);
+    if (clean.length === 0) return;
+    void saveChatHistory(uid, chatScope, clean);
+  }
+
+  // Nạp danh tính người dùng & khôi phục lịch sử chat bền vững phía Client (an toàn Hydration)
   useEffect(() => {
     let active = true;
+    const mountEpoch = sessionEpochRef.current;
+
     fetch('/api/auth/me')
       .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
+      .then(async (data) => {
         if (!active || !data?.user) return;
         if (data.user.fullName) {
           setDisplayName(data.user.fullName);
         } else if (data.user.email) {
           setDisplayName(data.user.email);
         }
+
+        const uid = String(data.user.id || data.user.email || '').trim();
+        if (!uid) return;
+        userIdentifierRef.current = uid;
+
+        // Nếu người dùng chưa bắt đầu phiên mới và chưa có tin trong state -> nạp từ IndexedDB/localStorage
+        if (sessionEpochRef.current === mountEpoch && messagesRef.current.length === 0) {
+          const restored = await loadChatHistory(uid, chatScope);
+          if (
+            active &&
+            sessionEpochRef.current === mountEpoch &&
+            messagesRef.current.length === 0 &&
+            restored.length > 0
+          ) {
+            setMessages(restored);
+          }
+        } else if (messagesRef.current.length > 0) {
+          // Trường hợp người dùng đã gửi tin trước khi /api/auth/me trả về -> lưu ngay lập tức
+          const clean = toPersistedMessages(messagesRef.current);
+          if (clean.length > 0) {
+            void saveChatHistory(uid, chatScope, clean);
+          }
+        }
+        hasHydratedHistoryRef.current = true;
       })
       .catch(() => {});
+
     return () => {
       active = false;
+      abortControllerRef.current?.abort();
     };
-  }, []);
+  }, [chatScope]);
 
   // Tự động cuộn xuống tin nhắn mới nhất
   useEffect(() => {
@@ -188,7 +258,12 @@ export function AiTutorWorkspace({
   async function executeChat(chatHistory: UiChatMessage[]) {
     if (inFlightRef.current) return;
     inFlightRef.current = true;
+    const currentEpoch = sessionEpochRef.current;
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
     setLoading(true);
+
+    const isStale = () => sessionEpochRef.current !== currentEpoch || controller.signal.aborted;
 
     const payloadMessages = buildCleanApiPayload(chatHistory);
     const lastMsg = payloadMessages[payloadMessages.length - 1];
@@ -200,6 +275,7 @@ export function AiTutorWorkspace({
     );
 
     const appendErrorMessage = (errorText: string, retryAfterSeconds?: number) => {
+      if (isStale()) return;
       const retryAtMs =
         typeof retryAfterSeconds === 'number' && retryAfterSeconds > 0
           ? Date.now() + retryAfterSeconds * 1000
@@ -223,11 +299,14 @@ export function AiTutorWorkspace({
       const response = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
         body: JSON.stringify({
           messages: payloadMessages,
           ...(latestImages && latestImages.length > 0 ? { images: latestImages } : {}),
         }),
       });
+
+      if (isStale()) return;
 
       const data = (await response.json().catch(() => ({}))) as {
         reply?: string;
@@ -238,6 +317,8 @@ export function AiTutorWorkspace({
         visionError?: string;
       };
 
+      if (isStale()) return;
+
       // Tầng dự phòng OCR (Tesseract.js vie+eng) khi các cổng Vision trực tiếp tạm ngưng/hết hạn mức
       if (response.ok && data.needsClientOcr) {
         const lastUserMsg = [...chatHistory].reverse().find((m) => m.role === 'user');
@@ -246,9 +327,11 @@ export function AiTutorWorkspace({
           const ocrResult = await extractTextFromImagesClient(
             lastUserMsg.images,
             (_pct, statusText) => {
-              setLoadingStatusText(statusText);
+              if (!isStale()) setLoadingStatusText(statusText);
             },
           );
+
+          if (isStale()) return;
 
           const extractedText = ocrResult.text.trim();
           if (extractedText.length < 3) {
@@ -259,21 +342,25 @@ export function AiTutorWorkspace({
           }
 
           // Gắn ocrContext ẩn lên tin nhắn user để giữ nguyên giao diện sạch đẹp và lượt 2 AI vẫn nhớ nội dung ảnh
-          setMessages((cur) =>
-            cur.map((m) => (m.id === lastUserMsg.id ? { ...m, ocrContext: extractedText } : m)),
-          );
           const ocrHistory = chatHistory.map((m) =>
             m.id === lastUserMsg.id ? { ...m, ocrContext: extractedText } : m,
           );
+          setMessages((cur) =>
+            cur.map((m) => (m.id === lastUserMsg.id ? { ...m, ocrContext: extractedText } : m)),
+          );
+          persistCleanHistory(ocrHistory);
 
           setLoadingStatusText('Gia sư AI đang giải bài từ nội dung ảnh');
           const ocrResponse = await fetch('/api/chat', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
+            signal: controller.signal,
             body: JSON.stringify({
               messages: buildCleanApiPayload(ocrHistory),
             }),
           });
+
+          if (isStale()) return;
 
           const ocrData = (await ocrResponse.json().catch(() => ({}))) as {
             reply?: string;
@@ -281,6 +368,8 @@ export function AiTutorWorkspace({
             isTruncated?: boolean;
             retryAfterSeconds?: number;
           };
+
+          if (isStale()) return;
 
           if (!ocrResponse.ok || !ocrData.reply) {
             appendErrorMessage(
@@ -290,15 +379,17 @@ export function AiTutorWorkspace({
             return;
           }
 
-          setMessages((cur) => [
-            ...cur,
-            {
-              id: createMessageId(),
-              role: 'assistant',
-              content: ocrData.reply!,
-              isTruncated: Boolean(ocrData.isTruncated),
-            },
-          ]);
+          const assistantMsg: UiChatMessage = {
+            id: createMessageId(),
+            role: 'assistant',
+            content: ocrData.reply!,
+            isTruncated: Boolean(ocrData.isTruncated),
+          };
+          setMessages((cur) => {
+            const updated = [...cur, assistantMsg];
+            persistCleanHistory(updated);
+            return updated;
+          });
           return;
         }
       }
@@ -311,23 +402,33 @@ export function AiTutorWorkspace({
         return;
       }
 
-      setMessages((cur) => [
-        ...cur,
-        {
-          id: createMessageId(),
-          role: 'assistant',
-          content: data.reply!,
-          isTruncated: Boolean(data.isTruncated),
-        },
-      ]);
+      const assistantMsg: UiChatMessage = {
+        id: createMessageId(),
+        role: 'assistant',
+        content: data.reply!,
+        isTruncated: Boolean(data.isTruncated),
+      };
+      setMessages((cur) => {
+        const updated = [...cur, assistantMsg];
+        persistCleanHistory(updated);
+        return updated;
+      });
     } catch (error) {
+      if (isStale() || (error instanceof DOMException && error.name === 'AbortError')) {
+        return;
+      }
       const message =
         error instanceof Error ? error.message : 'Hiện không thể kết nối tới máy chủ AI.';
       appendErrorMessage(message);
     } finally {
-      inFlightRef.current = false;
-      setLoading(false);
-      setLoadingStatusText('Gia sư AI đang suy nghĩ');
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null;
+      }
+      if (sessionEpochRef.current === currentEpoch) {
+        inFlightRef.current = false;
+        setLoading(false);
+        setLoadingStatusText('Gia sư AI đang suy nghĩ');
+      }
     }
   }
 
@@ -354,6 +455,7 @@ export function AiTutorWorkspace({
     ];
 
     setMessages(nextMessages);
+    persistCleanHistory(nextMessages);
     setInput('');
     setImages([]);
 
@@ -380,15 +482,29 @@ export function AiTutorWorkspace({
           : m,
       );
     setMessages(cleanHistory);
+    persistCleanHistory(cleanHistory);
     await executeChat(cleanHistory);
   }
 
   function startNewChat() {
-    if (loading || continuingId !== null) return;
+    // Hủy lập tức mọi request AI đang chạy dở (AbortController + tăng epoch để chặn tin cũ đè lên đoạn chat mới)
+    sessionEpochRef.current += 1;
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+    }
+    inFlightRef.current = false;
+    setLoading(false);
+    setContinuingId(null);
+    setLoadingStatusText('Gia sư AI đang suy nghĩ');
     setMessages([]);
     setInput('');
     setImages([]);
     setCopiedId(null);
+
+    if (userIdentifierRef.current) {
+      void clearChatHistory(userIdentifierRef.current, chatScope);
+    }
   }
 
   const handleCopyMessage = async (text: string, id: string) => {
@@ -405,6 +521,9 @@ export function AiTutorWorkspace({
 
   async function handleContinueWriting(msg: UiChatMessage, messageIndex: number) {
     if (loading || continuingId !== null || inFlightRef.current) return;
+    const currentEpoch = sessionEpochRef.current;
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
     setContinuingId(msg.id);
     inFlightRef.current = true;
 
@@ -413,33 +532,46 @@ export function AiTutorWorkspace({
       const response = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
         body: JSON.stringify({
           continueFrom: msg.content,
           messages: historySlice,
         }),
       });
+      if (sessionEpochRef.current !== currentEpoch || controller.signal.aborted) return;
+
       const data = (await response.json().catch(() => ({}))) as {
         reply?: string;
         error?: string;
         isTruncated?: boolean;
       };
 
+      if (sessionEpochRef.current !== currentEpoch || controller.signal.aborted) return;
+
       if (!response.ok || !data.reply) {
         throw new Error(data.error || 'Không thể tiếp tục sinh nội dung.');
       }
 
-      setMessages((cur) =>
-        cur.map((m) =>
+      setMessages((cur) => {
+        const updated = cur.map((m) =>
           m.id === msg.id
             ? { ...m, content: data.reply!, isTruncated: Boolean(data.isTruncated) }
             : m,
-        ),
-      );
+        );
+        persistCleanHistory(updated);
+        return updated;
+      });
     } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
       console.warn('Lỗi khi tiếp tục viết:', err);
     } finally {
-      inFlightRef.current = false;
-      setContinuingId(null);
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null;
+      }
+      if (sessionEpochRef.current === currentEpoch) {
+        inFlightRef.current = false;
+        setContinuingId(null);
+      }
     }
   }
 
@@ -475,8 +607,8 @@ export function AiTutorWorkspace({
               <button
                 type="button"
                 onClick={startNewChat}
-                disabled={isBusy}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 shadow-2xs hover:bg-slate-50 dark:hover:bg-slate-700 hover:text-slate-900 dark:hover:text-white transition cursor-pointer disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 shadow-2xs hover:bg-slate-50 dark:hover:bg-slate-700 hover:text-slate-900 dark:hover:text-white transition cursor-pointer whitespace-nowrap"
+                title="Xóa lịch sử đoạn chat hiện tại và bắt đầu cuộc trò chuyện mới"
               >
                 <RotateCcw className="size-3.5 text-emerald-700 dark:text-emerald-400" />
                 <span>Đoạn chat mới</span>

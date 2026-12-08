@@ -30,7 +30,7 @@ type TutorMessage = {
 };
 
 const MAX_MESSAGE_LENGTH = 2500;
-const MAX_HISTORY_MESSAGES = 6;
+const MAX_HISTORY_MESSAGES = 12;
 
 function jsonError(message: string, status: number, extra?: Record<string, unknown>) {
   return NextResponse.json({ error: message, ...(extra || {}) }, { status });
@@ -113,15 +113,29 @@ export async function POST(request: Request) {
     }
 
     const { action, attemptId } = body;
-    if (action !== 'initialize' && action !== 'send') {
+    if (action !== 'initialize' && action !== 'send' && action !== 'reset') {
       throw new ExamTutorError('Thao tác không được hỗ trợ.', 400);
     }
 
-    const { user, examTitle } = await authorizeReleasedAttempt(attemptId);
+    const { user, attempt, examTitle } = await authorizeReleasedAttempt(attemptId);
     const [convRepo, msgRepo] = await Promise.all([
       getRepo(AiTutorConversationSchema),
       getRepo(AiTutorMessageSchema),
     ]);
+
+    if (action === 'reset') {
+      const conversation = await convRepo.findOne({
+        where: { attempt_id: attemptId, student_id: user.id },
+      });
+      if (conversation) {
+        await msgRepo.delete({ conversation_id: conversation.id });
+      }
+      return NextResponse.json({
+        ok: true,
+        conversationId: conversation?.id ?? null,
+        examId: attempt.exam_id,
+      });
+    }
 
     if (action === 'initialize') {
       let conversation = await convRepo.findOne({
@@ -164,6 +178,8 @@ export async function POST(request: Request) {
 
       return NextResponse.json({
         conversationId: conversation.id,
+        examId: attempt.exam_id,
+        userId: user.id,
         examTitle: reviewData?.examTitle ?? examTitle,
         subjectName: reviewData?.subjectName ?? 'Môn học',
         messages: messages.map((m) => ({
@@ -326,7 +342,7 @@ QUY CHẾ BẢO MẬT PHÒNG THI ĐẶC BIỆT: Giảng viên ĐANG KHÓA ĐÁP 
       const streamRes = await callAiChatStream({
         temperature: 0.3,
         max_tokens: 4096,
-        requestTimeoutMs: validImages.length > 0 && !ocrExtractedText ? 20000 : 12000,
+        requestTimeoutMs: validImages.length > 0 && !ocrExtractedText ? 20000 : 15000,
         messages,
       });
       completion = streamRes.stream;

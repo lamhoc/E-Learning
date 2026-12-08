@@ -207,6 +207,7 @@ export default async function StudentExamPage({ params }: StudentExamPageProps) 
             </div>
             <ExamTutorDrawer
               attemptId={latestAttempt.id}
+              examId={exam.id}
               examTitle={exam.title}
               attemptNo={latestAttempt.attempt_no}
               variant="banner"
@@ -229,6 +230,7 @@ export default async function StudentExamPage({ params }: StudentExamPageProps) 
 
             <StudentExamHistoryTable
               attempts={attempts}
+              examId={exam.id}
               examTitle={exam.title}
               showAnswersAfterSubmit={exam.show_answers_after_submit !== false}
             />

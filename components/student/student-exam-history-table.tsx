@@ -10,12 +10,14 @@ import type { AttemptHistoryItem } from '@/lib/student-exam';
 
 type Props = {
   attempts: AttemptHistoryItem[];
+  examId?: string;
   examTitle: string;
   showAnswersAfterSubmit: boolean;
 };
 
 export function StudentExamHistoryTable({
   attempts,
+  examId,
   examTitle,
   showAnswersAfterSubmit,
 }: Props) {
@@ -135,6 +137,7 @@ export function StudentExamHistoryTable({
                       {att.released_at ? (
                         <ExamTutorDrawer
                           attemptId={att.id}
+                          examId={examId}
                           examTitle={examTitle}
                           attemptNo={att.attempt_no}
                         />
@@ -166,6 +169,7 @@ export function StudentExamHistoryTable({
       {tutorDrawerAttempt && (
         <ExamTutorDrawer
           attemptId={tutorDrawerAttempt.id}
+          examId={examId}
           examTitle={examTitle}
           attemptNo={tutorDrawerAttempt.attempt_no}
           isOpenControlled={Boolean(tutorDrawerAttempt)}

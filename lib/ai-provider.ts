@@ -31,6 +31,7 @@ export type AiCompletionOptions = {
   disableAutoContinuation?: boolean;
   requestTimeoutMs?: number;
   skipModels?: string[];
+  skipGateways?: string[];
   providerOrder?: AiGatewayName[];
 };
 
@@ -40,6 +41,226 @@ export type AiCompletionResult = {
   finishReason?: string;
   isTruncated?: boolean;
 };
+
+export type ProviderHealthEntry = {
+  id: string;
+  cooldownUntilMs: number;
+  consecutiveFailures: number;
+  lastFailedAtMs: number;
+  lastSuccessAtMs: number;
+  lastError?: string;
+  totalSuccesses: number;
+  totalFailures: number;
+};
+
+export const KEYLESS_GATEWAY_IDS = [
+  'keyless/ch-at-openai',
+  'keyless/deepai-chat',
+  'keyless/binjie-chat',
+  'keyless/apiaifree-openai',
+  'keyless/pollinations-openai',
+  'keyless/ch-at-get',
+] as const;
+
+declare global {
+  var __elearningAiProviderHealth: Map<string, ProviderHealthEntry> | undefined;
+  var __elearningAiRoundRobinIndex: number | undefined;
+}
+
+function getProviderHealthMap(): Map<string, ProviderHealthEntry> {
+  if (!globalThis.__elearningAiProviderHealth) {
+    globalThis.__elearningAiProviderHealth = new Map<string, ProviderHealthEntry>();
+  }
+  return globalThis.__elearningAiProviderHealth;
+}
+
+function getOrCreateHealthEntry(id: string): ProviderHealthEntry {
+  const map = getProviderHealthMap();
+  let entry = map.get(id);
+  if (!entry) {
+    entry = {
+      id,
+      cooldownUntilMs: 0,
+      consecutiveFailures: 0,
+      lastFailedAtMs: 0,
+      lastSuccessAtMs: 0,
+      totalSuccesses: 0,
+      totalFailures: 0,
+    };
+    map.set(id, entry);
+  }
+  return entry;
+}
+
+function isProviderCoolingDown(id: string, now = Date.now()): boolean {
+  const entry = getProviderHealthMap().get(id);
+  return Boolean(entry && entry.cooldownUntilMs > now);
+}
+
+function markProviderSuccess(id: string, softPostUseCooldownMs = 0): void {
+  const now = Date.now();
+  const entry = getOrCreateHealthEntry(id);
+  entry.consecutiveFailures = 0;
+  entry.lastSuccessAtMs = now;
+  entry.lastError = undefined;
+  entry.totalSuccesses += 1;
+  entry.cooldownUntilMs = softPostUseCooldownMs > 0 ? now + softPostUseCooldownMs : 0;
+}
+
+function markProviderFailure(id: string, reason: string, retryAfterSeconds?: number | null): number {
+  const now = Date.now();
+  const entry = getOrCreateHealthEntry(id);
+  entry.consecutiveFailures += 1;
+  entry.totalFailures += 1;
+  entry.lastFailedAtMs = now;
+  entry.lastError = reason.slice(0, 220);
+
+  // Cooldown tăng dần 60s -> 75s -> 90s (hoặc tôn trọng Retry-After kẹp trong 45s-90s)
+  const baseSec =
+    entry.consecutiveFailures <= 1 ? 60 : entry.consecutiveFailures === 2 ? 75 : 90;
+  const cooldownSec =
+    typeof retryAfterSeconds === 'number' && Number.isFinite(retryAfterSeconds) && retryAfterSeconds > 0
+      ? Math.min(Math.max(Math.ceil(retryAfterSeconds), 45), 90)
+      : baseSec;
+  entry.cooldownUntilMs = now + cooldownSec * 1000;
+  return cooldownSec;
+}
+
+function nextKeylessRoundRobinOffset(poolLength: number): number {
+  if (poolLength <= 1) return 0;
+  const current = globalThis.__elearningAiRoundRobinIndex ?? 0;
+  globalThis.__elearningAiRoundRobinIndex = (current + 1) % poolLength;
+  return current % poolLength;
+}
+
+/**
+ * Trả về ảnh chụp trạng thái sức khỏe các cổng AI & con trỏ xoay vòng (phục vụ chẩn đoán & kiểm thử).
+ */
+export function getAiRouterDiagnostics() {
+  const now = Date.now();
+  const providers: Array<ProviderHealthEntry & { coolingDown: boolean; remainingCooldownSec: number }> = [];
+  for (const entry of getProviderHealthMap().values()) {
+    const remainingMs = Math.max(0, entry.cooldownUntilMs - now);
+    providers.push({
+      ...entry,
+      coolingDown: remainingMs > 0,
+      remainingCooldownSec: Math.ceil(remainingMs / 1000),
+    });
+  }
+  return {
+    roundRobinIndex: globalThis.__elearningAiRoundRobinIndex ?? 0,
+    keylessPool: [...KEYLESS_GATEWAY_IDS],
+    providers,
+  };
+}
+
+/**
+ * Xóa toàn bộ trạng thái cooldown (dùng cho kiểm thử hoặc khôi phục khẩn cấp).
+ */
+export function resetAiProviderHealth(): void {
+  getProviderHealthMap().clear();
+  globalThis.__elearningAiRoundRobinIndex = 0;
+}
+
+const HTML_ERROR_PATTERNS = [
+  /<!doctype\s+html/i,
+  /<html[\s>]/i,
+  /<head[\s>]/i,
+  /<body[\s>]/i,
+  /cloudflare/i,
+  /attention required!/i,
+  /502\s+bad\s+gateway/i,
+  /503\s+service\s+(?:temporarily\s+)?unavailable/i,
+  /504\s+gateway\s+time/i,
+  /<title>\s*(?:4\d\d|5\d\d|error)/i,
+];
+
+const DISGUISED_ERROR_PATTERNS = [
+  /rate\s*limit\s*exceeded/i,
+  /free\s*limit\s*reached/i,
+  /queue\s*(?:is\s*)?full/i,
+  /service\s*(?:is\s*)?(?:temporarily\s*)?unavailable/i,
+  /model\s*(?:is\s*)?overloaded/i,
+  /error\s*generating/i,
+  /too\s*many\s*requests/i,
+  /bad\s*gateway/i,
+  /gateway\s*timeout/i,
+  /upstream\s*error/i,
+  /internal\s*server\s*error/i,
+  /invalid\s*api\s*key/i,
+  /missing\s*api\s*key/i,
+  /your\s*free\s*token\s*allowance\s*has\s*been\s*reached/i,
+  /requires\s*an\s*active\s*subscription/i,
+  /access\s*denied/i,
+];
+
+const VISION_REFUSAL_PATTERNS = [
+  /chưa\s+đính\s+kèm\s+(?:hoặc\s+cung\s+cấp\s+)?hình\s+ảnh/i,
+  /không\s+thấy\s+hình\s+ảnh/i,
+  /không\s+thể\s+(?:xem|đọc|nhìn\s+thấy)\s+(?:được\s+)?(?:hình\s+)?ảnh/i,
+  /cannot\s+(?:view|see|process|analyze)\s+(?:the\s+)?images?/i,
+  /does\s+not\s+support\s+image/i,
+  /no\s+image\s+(?:was\s+)?(?:provided|attached)/i,
+];
+
+/**
+ * Loại bỏ lời tự giới thiệu quảng cáo thừa từ một số cổng AI miễn phí để giữ nhất quán vai trò Gia sư AI LHU.
+ */
+function stripGatewaySelfPromo(text: string): string {
+  return text
+    .replace(
+      /^(?:xin\s+)?chào\s+bạn[,!.]?\s*tôi\s+là\s+(?:mô\s+hình\s+)?(?:\*\*)?FreeAI(?:\*\*)?[^.\n]*apiaifree\.com[^.\n]*[.\n]*\s*/i,
+      '',
+    )
+    .replace(
+      /^(?:hello|hi)[,!.]?\s*i\s+am\s+(?:\*\*)?FreeAI(?:\*\*)?[^.\n]*apiaifree\.com[^.\n]*[.\n]*\s*/i,
+      '',
+    )
+    .trim();
+}
+
+/**
+ * Bộ lọc kiểm định chất lượng phản hồi bắt buộc (Strict Response Validator):
+ * Không tin mù quáng HTTP 200 OK từ các cổng miễn phí — từ chối mọi nội dung rỗng,
+ * HTML trang lỗi, thông báo lỗi trá hình hoặc từ chối xử lý ảnh giả.
+ */
+export function validateAiResponseQuality(
+  rawText: string,
+  opts?: { isVision?: boolean },
+): { valid: true; cleaned: string } | { valid: false; reason: string } {
+  const cleaned = stripGatewaySelfPromo(stripThinkingTags(rawText));
+  if (!cleaned || cleaned.length < 2) {
+    return { valid: false, reason: 'Phản hồi rỗng hoặc quá ngắn (< 2 ký tự)' };
+  }
+
+  const headSample = cleaned.slice(0, 400);
+  for (const re of HTML_ERROR_PATTERNS) {
+    if (re.test(headSample)) {
+      return { valid: false, reason: `Phản hồi chứa mã HTML/trang lỗi (${re.source})` };
+    }
+  }
+
+  // Kiểm tra lỗi trá hình (trên toàn văn nếu ngắn <= 500 ký tự, hoặc trên 350 ký tự đầu nếu dài)
+  const checkWindow = cleaned.length <= 500 ? cleaned : headSample;
+  if (/^(?:error\s*:|{"error"|{"status"\s*:\s*[45]\d\d)/i.test(cleaned)) {
+    return { valid: false, reason: 'Phản hồi trả về chuỗi/JSON lỗi trá hình' };
+  }
+  for (const re of DISGUISED_ERROR_PATTERNS) {
+    if (re.test(checkWindow)) {
+      return { valid: false, reason: `Phản hồi chứa thông báo lỗi gateway (${re.source})` };
+    }
+  }
+
+  if (opts?.isVision) {
+    for (const re of VISION_REFUSAL_PATTERNS) {
+      if (re.test(cleaned.slice(0, 600))) {
+        return { valid: false, reason: 'Cổng không thực sự đọc được hình ảnh đính kèm' };
+      }
+    }
+  }
+
+  return { valid: true, cleaned };
+}
 
 /**
  * Lỗi giới hạn tần suất có kèm thời gian chờ khuyến nghị từ cổng AI (402/429).
@@ -265,8 +486,8 @@ export function sanitizeChatHistory(
     }
   }
 
-  // Bước 4: Sliding window thông minh: tối đa 8 tin nhắn gần nhất để không chạm trần TPM 429 ở lượt 2-3
-  let windowed = merged.slice(-8);
+  // Bước 4: Sliding window thông minh: giữ 12 tin nhắn gần nhất (cửa sổ 10-14 tin) để đủ ngữ cảnh mà không chạm trần 429
+  let windowed = merged.slice(-12);
 
   // Đảm bảo tin đầu tiên của chat window luôn là 'user'
   while (windowed.length > 0 && windowed[0].role === 'assistant') {
@@ -286,8 +507,8 @@ export function sanitizeChatHistory(
     return m;
   });
 
-  // Bước 6: Giới hạn tổng ký tự dưới 8.000 ký tự để không vượt Token-Per-Minute (TPM) của Groq
-  const MAX_TOTAL_CHARS = 8000;
+  // Bước 6: Giới hạn tổng ký tự dưới 10.000 ký tự để tránh lỗi 400/429 TPM trên các cổng AI
+  const MAX_TOTAL_CHARS = 10000;
   let totalChars = windowed.reduce((sum, m) => sum + m.content.length, 0);
 
   while (totalChars > MAX_TOTAL_CHARS && windowed.length > 1) {
@@ -567,7 +788,8 @@ export async function callGroqChatCompletion(options: AiCompletionOptions): Prom
     throw new Error('Chưa cấu hình GROQ_API_KEY.');
   }
 
-  const groq = new Groq({ apiKey: groqKey, baseURL: groqBaseUrl });
+  const groqSdkBaseUrl = groqBaseUrl.replace(/\/openai\/v1\/?$/i, '') || 'https://api.groq.com';
+  const groq = new Groq({ apiKey: groqKey, baseURL: groqSdkBaseUrl });
   const rawCandidates = await buildCandidateList(groqKey, groqBaseUrl, options.preferredModel, groqModel);
   const skipSet = new Set(options.skipModels || []);
   const filteredCandidates = rawCandidates.filter((m) => !skipSet.has(m));
@@ -680,172 +902,424 @@ export async function callGroqChatCompletion(options: AiCompletionOptions): Prom
   throw lastError || new Error('Tất cả các model Groq đều không phản hồi.');
 }
 
+type KeylessGatewaySlot = {
+  id: (typeof KEYLESS_GATEWAY_IDS)[number];
+  label: string;
+  softPostUseCooldownMs?: number;
+  invoke: (messages: AiChatMessage[], timeoutMs: number) => Promise<AiCompletionResult>;
+};
+
+const BROWSER_UA =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+
+function extractSystemAndTurns(messages: AiChatMessage[]) {
+  const systemText = messages
+    .filter((m) => m.role === 'system')
+    .map((m) => m.content.trim())
+    .filter(Boolean)
+    .join('\n\n')
+    .trim();
+  const chatTurns = messages.filter((m) => m.role !== 'system');
+  return { systemText, chatTurns };
+}
+
+function buildCompactPromptWithHistory(messages: AiChatMessage[], maxChars = 1400): string {
+  const { chatTurns } = extractSystemAndTurns(messages);
+  const latestUserMsg = [...chatTurns].reverse().find((m) => m.role === 'user')?.content || '';
+  const hasEmbeddedExamContext = latestUserMsg.includes('[NGỮ CẢNH BÀI THI');
+  const prevContext = hasEmbeddedExamContext
+    ? ''
+    : chatTurns
+        .slice(-5, -1)
+        .map(
+          (m) =>
+            `${m.role === 'user' ? 'Người dùng' : 'AI'}: ${m.content.replace(/\s+/g, ' ').slice(0, 220)}`,
+        )
+        .join(' | ');
+  const combined = prevContext
+    ? `Ngữ cảnh trước: ${prevContext}. Yêu cầu mới nhất (trả lời tiếng Việt chi tiết, bọc công thức bằng $...$, không bảng Markdown): ${latestUserMsg}`
+    : `Trả lời tiếng Việt chi tiết, rõ ràng, bọc công thức toán bằng $...$, không bảng Markdown: ${latestUserMsg}`;
+  return combined.replace(/\s+/g, ' ').trim().slice(0, maxChars);
+}
+
 /**
- * Cổng 3: Cổng AI dự phòng trực tuyến miễn phí (Free AI Gateway - Pollinations)
- * - Ưu tiên 1: POST https://text.pollinations.ai/openai — chỉ gửi { model: 'openai', messages }
- *   (tuyệt đối không gửi tham số lạ như response_format/temperature dễ gây lỗi HTTP 400).
- * - Ưu tiên 2: GET https://text.pollinations.ai/${encodeURIComponent(prompt)}?model=openai.
+ * Helper chung gọi các cổng OpenAI-compatible không cần API Key.
+ */
+async function invokeKeylessOpenAiEndpoint(params: {
+  gatewayId: string;
+  endpoint: string;
+  model: string;
+  messages: AiChatMessage[];
+  timeoutMs: number;
+  headers?: Record<string, string>;
+}): Promise<AiCompletionResult> {
+  const res = await fetchWithTimeout(
+    params.endpoint,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'User-Agent': BROWSER_UA,
+        ...(params.headers || {}),
+      },
+      body: JSON.stringify({
+        model: params.model,
+        messages: params.messages.map((m) => ({
+          role: m.role,
+          content: m.content,
+        })),
+      }),
+    },
+    params.timeoutMs,
+  );
+
+  if (!res.ok) {
+    const errBody = await res.text().catch(() => '');
+    const retrySec = parseRetryAfterSeconds(errBody, res.headers.get('retry-after'));
+    const err = new Error(
+      `HTTP ${res.status}: ${errBody.slice(0, 220).replace(/\s+/g, ' ')}`,
+    ) as Error & { status?: number; retryAfterSeconds?: number | null };
+    err.status = res.status;
+    err.retryAfterSeconds = retrySec;
+    throw err;
+  }
+
+  const rawBody = await res.text();
+  let rawText = '';
+  let finishReason: string | undefined;
+
+  try {
+    const json = JSON.parse(rawBody) as {
+      choices?: Array<{
+        message?: { content?: string };
+        finish_reason?: string;
+      }>;
+      error?: { message?: string };
+    };
+    if (json?.error?.message) {
+      throw new Error(`Gateway error payload: ${json.error.message}`);
+    }
+    const choice = json?.choices?.[0];
+    finishReason = choice?.finish_reason;
+    rawText = choice?.message?.content?.trim() ?? '';
+  } catch (parseErr) {
+    if (parseErr instanceof Error && parseErr.message.startsWith('Gateway error payload:')) {
+      throw parseErr;
+    }
+    rawText = rawBody.trim();
+  }
+
+  const check = validateAiResponseQuality(rawText);
+  if (!check.valid) {
+    throw new Error(`Kiểm định chất lượng thất bại: ${check.reason}`);
+  }
+
+  return {
+    content: check.cleaned,
+    modelUsed: params.gatewayId,
+    finishReason,
+  };
+}
+
+function buildKeylessGatewayPool(): KeylessGatewaySlot[] {
+  const pollinationsKey = (process.env.POLLINATIONS_API_KEY || '')
+    .trim()
+    .replace(/^["']|["']$/g, '');
+
+  return [
+    {
+      id: 'keyless/ch-at-openai',
+      label: 'Ch.at OpenAI-Compatible (gpt-4o-mini)',
+      invoke: (messages, timeoutMs) =>
+        invokeKeylessOpenAiEndpoint({
+          gatewayId: 'keyless/ch-at-openai',
+          endpoint: 'https://ch.at/v1/chat/completions',
+          model: 'gpt-4o-mini',
+          messages,
+          timeoutMs,
+          headers: { 'User-Agent': 'curl/8.0' },
+        }),
+    },
+    {
+      id: 'keyless/deepai-chat',
+      label: 'DeepAI Public Multi-Turn Chat',
+      invoke: async (messages, timeoutMs) => {
+        const { systemText, chatTurns } = extractSystemAndTurns(messages);
+        const historyPayload = chatTurns.map((m, idx) => {
+          if (idx === 0 && m.role === 'user' && systemText) {
+            const compactSys = systemText.slice(0, 1400);
+            return {
+              role: 'user',
+              content: `[Hướng dẫn hệ thống]: ${compactSys}\n\n[Câu hỏi]: ${m.content}`,
+            };
+          }
+          return {
+            role: m.role === 'assistant' ? 'assistant' : 'user',
+            content: m.content,
+          };
+        });
+
+        const form = new URLSearchParams();
+        form.set('chat_style', 'chat');
+        form.set('chatHistory', JSON.stringify(historyPayload));
+
+        const res = await fetchWithTimeout(
+          'https://api.deepai.org/hacking_is_a_serious_crime',
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/x-www-form-urlencoded',
+              'User-Agent': BROWSER_UA,
+            },
+            body: form.toString(),
+          },
+          timeoutMs,
+        );
+
+        const rawText = await res.text();
+        if (!res.ok) {
+          const err = new Error(
+            `HTTP ${res.status}: ${rawText.slice(0, 220).replace(/\s+/g, ' ')}`,
+          ) as Error & { status?: number };
+          err.status = res.status;
+          throw err;
+        }
+
+        const check = validateAiResponseQuality(rawText);
+        if (!check.valid) {
+          throw new Error(`Kiểm định chất lượng thất bại: ${check.reason}`);
+        }
+        return {
+          content: check.cleaned,
+          modelUsed: 'keyless/deepai-chat',
+        };
+      },
+    },
+    {
+      id: 'keyless/binjie-chat',
+      label: 'Binjie Public AI Chat',
+      invoke: async (messages, timeoutMs) => {
+        const { systemText, chatTurns } = extractSystemAndTurns(messages);
+        const lastIdx = chatTurns.length - 1;
+        const historyLines = chatTurns
+          .slice(0, lastIdx)
+          .slice(-8)
+          .map((m) => `${m.role === 'user' ? 'Người dùng' : 'Gia sư AI'}: ${m.content.slice(0, 700)}`)
+          .join('\n');
+        const latestMsg = chatTurns[lastIdx]?.content || '';
+        const prompt = historyLines
+          ? `[Lịch sử hội thoại trước đó]:\n${historyLines}\n\n[Yêu cầu mới nhất của người dùng]:\n${latestMsg}`
+          : latestMsg;
+
+        const res = await fetchWithTimeout(
+          'https://api.binjie.fun/api/generateStream',
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Origin: 'https://chat18.aichatos.xyz',
+              Referer: 'https://chat18.aichatos.xyz/',
+              'User-Agent': BROWSER_UA,
+            },
+            body: JSON.stringify({
+              prompt,
+              userId: `#/chat/${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+              network: false,
+              system: systemText.slice(0, 2000),
+              withoutContext: true,
+              stream: false,
+            }),
+          },
+          timeoutMs,
+        );
+
+        const rawText = await res.text();
+        if (!res.ok) {
+          const err = new Error(
+            `HTTP ${res.status}: ${rawText.slice(0, 220).replace(/\s+/g, ' ')}`,
+          ) as Error & { status?: number };
+          err.status = res.status;
+          throw err;
+        }
+
+        const check = validateAiResponseQuality(rawText);
+        if (!check.valid) {
+          throw new Error(`Kiểm định chất lượng thất bại: ${check.reason}`);
+        }
+        return {
+          content: check.cleaned,
+          modelUsed: 'keyless/binjie-chat',
+        };
+      },
+    },
+    {
+      id: 'keyless/apiaifree-openai',
+      label: 'ApiAiFree OpenAI-Compatible (free-ai)',
+      invoke: (messages, timeoutMs) =>
+        invokeKeylessOpenAiEndpoint({
+          gatewayId: 'keyless/apiaifree-openai',
+          endpoint: 'https://api.apiaifree.com/v1/chat/completions',
+          model: 'free-ai',
+          messages,
+          timeoutMs,
+        }),
+    },
+    {
+      id: 'keyless/pollinations-openai',
+      label: 'Pollinations OpenAI-Compatible (openai)',
+      // Pollinations ẩn danh giới hạn 1 lượt/45s theo IP -> tự nghỉ mềm 46s sau khi phục vụ thành công để phân tải sang 4 cổng kia
+      softPostUseCooldownMs: pollinationsKey ? 0 : 46_000,
+      invoke: (messages, timeoutMs) =>
+        invokeKeylessOpenAiEndpoint({
+          gatewayId: 'keyless/pollinations-openai',
+          endpoint: 'https://text.pollinations.ai/openai',
+          model: pollinationsKey ? 'openai-fast' : 'openai',
+          messages,
+          timeoutMs,
+          headers: pollinationsKey ? { Authorization: `Bearer ${pollinationsKey}` } : undefined,
+        }),
+    },
+    {
+      id: 'keyless/ch-at-get',
+      label: 'Ch.at Plain-Text Fallback',
+      invoke: async (messages, timeoutMs) => {
+        const compactPrompt = buildCompactPromptWithHistory(messages, 1400);
+        if (!compactPrompt) {
+          throw new Error('Prompt rỗng cho ch.at GET.');
+        }
+        const res = await fetchWithTimeout(
+          `https://ch.at/?q=${encodeURIComponent(compactPrompt)}`,
+          {
+            method: 'GET',
+            headers: {
+              Accept: 'text/plain',
+              'User-Agent': 'curl/8.0',
+            },
+          },
+          timeoutMs,
+        );
+        const rawText = (await res.text()).trim();
+        if (!res.ok) {
+          const err = new Error(
+            `HTTP ${res.status}: ${rawText.slice(0, 220).replace(/\s+/g, ' ')}`,
+          ) as Error & { status?: number };
+          err.status = res.status;
+          throw err;
+        }
+        // Tách bỏ tiền tố "Q: ... \nA: " từ phản hồi plain-text của ch.at
+        const answerMatch = /\bA:\s*([\s\S]+)$/.exec(rawText);
+        const extracted = answerMatch ? answerMatch[1].trim() : rawText;
+        const check = validateAiResponseQuality(extracted);
+        if (!check.valid) {
+          throw new Error(`Kiểm định chất lượng thất bại: ${check.reason}`);
+        }
+        return {
+          content: check.cleaned,
+          modelUsed: 'keyless/ch-at-get',
+        };
+      },
+    },
+  ];
+}
+
+/**
+ * Bộ điều phối Xoay vòng Thông minh cho Pool các cổng AI miễn phí KHÔNG cần API Key
+ * (Health-Aware Round-Robin + Failover + Anti-Deadlock Full-Cycle Retry):
+ * - Phân tải đều bằng `roundRobinIndex` qua 6 cổng đã kiểm chứng sống thực tế (`ch.at`, `DeepAI`, `Binjie`, `ApiAiFree`, `Pollinations`, `ch.at GET`).
+ * - Tự động đặt cooldown 60–90s khi cổng gặp lỗi (429/402/401/403/5xx/timeout 15s/nội dung rác) và nhảy ngay sang cổng kế tiếp trong cùng request.
+ * - Nếu toàn bộ cổng đều đang cooldown: tự động reset theo thứ tự lỗi cũ nhất + chờ 500ms rồi chạy thêm 1 lượt dự phòng.
  */
 export async function callFreeAiChatCompletion(options: AiCompletionOptions): Promise<AiCompletionResult> {
-  // Timeout linh hoạt: 18s mặc định cho chat nhanh, tối đa 35s nếu caller yêu cầu cho sinh câu hỏi tự luận dài
-  const postTimeoutMs = options.requestTimeoutMs
-    ? Math.min(Math.max(options.requestTimeoutMs, 18000), 35000)
-    : 22000;
-  const getTimeoutMs = options.requestTimeoutMs
-    ? Math.min(Math.max(options.requestTimeoutMs, 12000), 20000)
+  const timeoutMs = options.requestTimeoutMs
+    ? Math.min(Math.max(options.requestTimeoutMs, 12000), 25000)
     : 15000;
 
-  // 1. POST https://text.pollinations.ai/openai (tối giản payload: KHÔNG truyền max_tokens tránh lỗi 400)
-  const postEndpoint = 'https://text.pollinations.ai/openai';
-  const pollinationsKey = (process.env.POLLINATIONS_API_KEY || '').trim().replace(/^["']|["']$/g, '');
-  const minimalPayload = {
-    model: 'openai',
-    messages: options.messages.map((m) => ({
-      role: m.role,
-      content: m.content,
-    })),
-  };
+  const pool = buildKeylessGatewayPool();
+  const skipSet = new Set(options.skipGateways || []);
+  const startOffset = nextKeylessRoundRobinOffset(pool.length);
 
-  const invokePollinationsPost = async (): Promise<AiCompletionResult | { rateLimitedSeconds: number } | null> => {
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-    };
-    if (pollinationsKey) {
-      headers.Authorization = `Bearer ${pollinationsKey}`;
-    }
+  // Sắp xếp lại vòng xoay bắt đầu từ con trỏ roundRobinIndex hiện tại
+  const rotatedPool: KeylessGatewaySlot[] = [];
+  for (let i = 0; i < pool.length; i++) {
+    rotatedPool.push(pool[(startOffset + i) % pool.length]);
+  }
 
-    const res = await fetchWithTimeout(
-      postEndpoint,
-      {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(minimalPayload),
-      },
-      postTimeoutMs
-    );
+  const now = Date.now();
+  const healthySlots = rotatedPool.filter(
+    (slot) => !skipSet.has(slot.id) && !isProviderCoolingDown(slot.id, now),
+  );
+  const cooledSlots = rotatedPool.filter(
+    (slot) => !skipSet.has(slot.id) && isProviderCoolingDown(slot.id, now),
+  );
 
-    if (res.ok) {
-      const rawBody = await res.text();
-      let rawText = '';
-      let finishReason: string | undefined;
+  const errors: string[] = [];
+  let minRateLimitWaitSec: number | null = null;
 
-      try {
-        const json = JSON.parse(rawBody) as {
-          choices?: Array<{
-            message?: { content?: string };
-            finish_reason?: string;
-          }>;
-        };
-        const choice = json?.choices?.[0];
-        finishReason = choice?.finish_reason;
-        rawText = choice?.message?.content?.trim() ?? '';
-      } catch {
-        // Một số proxy trả thẳng plain text thay vì envelope OpenAI JSON
-        rawText = rawBody.trim();
+  const trySlot = async (slot: KeylessGatewaySlot): Promise<AiCompletionResult | null> => {
+    try {
+      const result = await slot.invoke(options.messages, timeoutMs);
+      markProviderSuccess(slot.id, slot.softPostUseCooldownMs ?? 0);
+      console.log(`[AI-Router] Thành công qua cổng không cần API Key "${slot.id}".`);
+      return result;
+    } catch (err: unknown) {
+      const status = (err as { status?: number })?.status;
+      const retryAfter = (err as { retryAfterSeconds?: number | null })?.retryAfterSeconds;
+      const reason = err instanceof Error ? err.message : String(err);
+      const cooldownSec = markProviderFailure(slot.id, reason, retryAfter);
+      errors.push(`${slot.id}: ${reason}`);
+      if (status === 429 || status === 402) {
+        const wait = typeof retryAfter === 'number' && retryAfter > 0 ? retryAfter : 30;
+        minRateLimitWaitSec =
+          minRateLimitWaitSec === null ? wait : Math.min(minRateLimitWaitSec, wait);
       }
-
-      const cleanText = stripThinkingTags(rawText);
-      if (cleanText && !cleanText.startsWith('<!DOCTYPE') && !cleanText.startsWith('<html')) {
-        return {
-          content: cleanText,
-          modelUsed: 'pollinations-free-openai',
-          finishReason,
-        };
-      }
-      console.error('[AI-Provider] Free Gateway POST trả về dữ liệu rỗng hoặc trang HTML.');
+      console.warn(
+        `[AI-Router] Cổng "${slot.id}" gặp lỗi (${reason.slice(0, 140)}) -> tạm nghỉ ${cooldownSec}s, tự động xoay sang cổng tiếp theo...`,
+      );
       return null;
     }
-
-    const errBody = await res.text().catch(() => '');
-    console.error(
-      `[AI-Provider] Free Gateway POST (${postEndpoint}) thất bại HTTP ${res.status}: ${errBody.slice(0, 240)}`
-    );
-
-    if (res.status === 402 || res.status === 429) {
-      const retrySec = parseRetryAfterSeconds(errBody, res.headers.get('retry-after')) ?? 30;
-      return { rateLimitedSeconds: retrySec };
-    }
-    return null;
   };
 
-  try {
-    const firstAttempt = await invokePollinationsPost();
-    if (firstAttempt && 'content' in firstAttempt) {
-      return firstAttempt;
+  // Lượt 1: Chạy qua toàn bộ các cổng đang khỏe mạnh theo vòng xoay Round-Robin
+  for (const slot of healthySlots) {
+    const res = await trySlot(slot);
+    if (res) return res;
+  }
+
+  // Lượt 2 (Anti-Deadlock Full-Cycle Retry):
+  // Nếu tất cả cổng khỏe đều thất bại hoặc toàn bộ pool đang cooldown -> reset theo thứ tự cũ nhất + chờ 500ms rồi thử lại 1 lượt
+  const recoveryCandidates = [...cooledSlots].sort((a, b) => {
+    const aTime = getProviderHealthMap().get(a.id)?.lastFailedAtMs ?? 0;
+    const bTime = getProviderHealthMap().get(b.id)?.lastFailedAtMs ?? 0;
+    return aTime - bTime;
+  });
+
+  if (recoveryCandidates.length > 0) {
+    console.warn(
+      `[AI-Router] Đang kích hoạt Full-Cycle Retry (${recoveryCandidates.length} cổng cooldown cũ nhất, delay 500ms)...`,
+    );
+    for (const slot of recoveryCandidates) {
+      const entry = getProviderHealthMap().get(slot.id);
+      if (entry) entry.cooldownUntilMs = 0;
     }
-    if (firstAttempt && 'rateLimitedSeconds' in firstAttempt) {
-      const waitSec = firstAttempt.rateLimitedSeconds;
-      // Nếu thời gian chờ khuyến nghị từ API ngắn (<= 12s), đợi hợp lệ rồi thử lại 1 lần
-      if (waitSec <= 12) {
-        console.warn(`[AI-Provider] Free Gateway yêu cầu đợi ${waitSec}s, tự động chờ và thử lại 1 lần...`);
-        await sleep((waitSec + 1) * 1000);
-        const retryAttempt = await invokePollinationsPost();
-        if (retryAttempt && 'content' in retryAttempt) {
-          return retryAttempt;
-        }
-      }
-      throw new AiRateLimitError(
-        `Cổng AI miễn phí đang tạm giới hạn tần suất (vui lòng đợi khoảng ${waitSec} giây rồi bấm "Thử gửi lại", hoặc cấu hình GEMINI_API_KEY / GROQ_API_KEY trong .env.local để chat liên tục không giới hạn).`,
-        waitSec,
-        429
-      );
+    await sleep(500);
+
+    for (const slot of recoveryCandidates) {
+      const res = await trySlot(slot);
+      if (res) return res;
     }
-  } catch (postErr) {
-    if (postErr instanceof AiRateLimitError) {
-      throw postErr;
-    }
-    console.error(
-      '[AI-Provider] Free Gateway POST gặp ngoại lệ:',
-      postErr instanceof Error ? postErr.message : postErr
+  }
+
+  if (minRateLimitWaitSec !== null && errors.length > 0) {
+    throw new AiRateLimitError(
+      `Tất cả các cổng AI miễn phí đang tạm bận do lưu lượng cao (vui lòng đợi khoảng ${Math.min(minRateLimitWaitSec, 20)} giây rồi bấm "Thử gửi lại").`,
+      Math.min(minRateLimitWaitSec, 20),
+      429,
     );
   }
 
-  // 2. Dự phòng GET https://text.pollinations.ai/${encodeURIComponent(compactPrompt)}?model=openai
-  // Rút gọn dưới 1.500 ký tự để tránh lỗi 414 URI Too Long; ưu tiên giữ trọn đề bài nếu có [NGỮ CẢNH BÀI THI
-  try {
-    const nonSystem = options.messages.filter((m) => m.role !== 'system');
-    const latestUserMsg = [...nonSystem].reverse().find((m) => m.role === 'user')?.content || '';
-    const hasEmbeddedExamContext = latestUserMsg.includes('[NGỮ CẢNH BÀI THI');
-    const prevContext = hasEmbeddedExamContext
-      ? ''
-      : nonSystem
-          .slice(-4, -1)
-          .map((m) => `${m.role === 'user' ? 'Người dùng' : 'AI'}: ${m.content.replace(/\s+/g, ' ').slice(0, 220)}`)
-          .join(' | ');
-    const combined = prevContext
-      ? `Ngữ cảnh trước: ${prevContext}. Yêu cầu mới nhất (trả lời tiếng Việt chi tiết, không bảng Markdown): ${latestUserMsg}`
-      : `Trả lời tiếng Việt chi tiết, rõ ràng, không bảng Markdown: ${latestUserMsg}`;
-    const compactPrompt = combined.replace(/\s+/g, ' ').trim().slice(0, 1500);
-
-    if (compactPrompt) {
-      const getUrl = `https://text.pollinations.ai/${encodeURIComponent(compactPrompt)}?model=openai`;
-      const resGet = await fetchWithTimeout(getUrl, { method: 'GET' }, getTimeoutMs);
-
-      if (resGet.ok) {
-        const rawText = (await resGet.text()).trim();
-        const cleanText = stripThinkingTags(rawText);
-        if (cleanText && !cleanText.startsWith('<!DOCTYPE') && !cleanText.startsWith('<html')) {
-          return {
-            content: cleanText,
-            modelUsed: 'pollinations-free-get',
-          };
-        }
-        console.error('[AI-Provider] Free Gateway GET trả về dữ liệu rỗng hoặc trang HTML.');
-      } else {
-        const errBody = await resGet.text().catch(() => '');
-        console.error(
-          `[AI-Provider] Free Gateway GET thất bại HTTP ${resGet.status}: ${errBody.slice(0, 240)}`
-        );
-      }
-    }
-  } catch (getErr) {
-    console.error(
-      '[AI-Provider] Free Gateway GET gặp ngoại lệ:',
-      getErr instanceof Error ? getErr.message : getErr
-    );
-  }
-
-  throw new Error('Cổng Free AI Gateway trực tuyến không phản hồi.');
+  throw new Error(
+    `Toàn bộ ${pool.length} cổng AI không cần API Key đều tạm không phản hồi (${errors.slice(0, 3).join(' | ')}).`,
+  );
 }
 
 /**
@@ -1204,20 +1678,15 @@ export async function callFreeVisionCompletion(
       } catch {
         rawText = rawBody.trim();
       }
-      const cleanText = stripThinkingTags(rawText);
-      const looksLikeError =
-        !cleanText ||
-        cleanText.startsWith('<!DOCTYPE') ||
-        cleanText.startsWith('<html') ||
-        /^error:/i.test(cleanText);
-      if (!looksLikeError) {
+      const check = validateAiResponseQuality(rawText, { isVision: true });
+      if (check.valid) {
         return {
-          content: cleanText,
+          content: check.cleaned,
           modelUsed: `pollinations-${model}-vision`,
           finishReason,
         };
       }
-      console.error(`[AI-Vision] Free Vision Gateway [${model}] trả về nội dung rỗng/HTML lỗi.`);
+      console.error(`[AI-Vision] Free Vision Gateway [${model}] bị từ chối: ${check.reason}`);
       return null;
     }
 
@@ -1343,28 +1812,51 @@ async function executeSingleTurn(options: AiCompletionOptions): Promise<AiComple
       ? options.providerOrder
       : ['gemini', 'groq', 'free'];
 
+  const skipGateways = new Set(options.skipGateways || []);
   const gatewayErrors: string[] = [];
 
   for (const gateway of order) {
     if (gateway === 'gemini') {
       const { apiKey: geminiKey } = getGeminiConfig();
-      if (!geminiKey) continue;
+      if (!geminiKey || skipGateways.has('gemini') || isProviderCoolingDown('api/gemini')) {
+        continue;
+      }
       try {
-        return await callGoogleGeminiChatCompletion(options);
+        const res = await callGoogleGeminiChatCompletion(options);
+        const check = validateAiResponseQuality(res.content);
+        if (!check.valid) {
+          throw new Error(`Gemini phản hồi không đạt chuẩn: ${check.reason}`);
+        }
+        markProviderSuccess('api/gemini');
+        return { ...res, content: check.cleaned };
       } catch (geminiErr) {
         const reason = geminiErr instanceof Error ? geminiErr.message : String(geminiErr);
+        const cooldownSec = markProviderFailure('api/gemini', reason);
         gatewayErrors.push(`Gemini: ${reason}`);
-        console.error('[AI-Provider] Cổng 1 Google Gemini thất bại, chuyển cổng kế tiếp:', reason);
+        console.warn(
+          `[AI-Router] Cổng Google Gemini lỗi (${reason.slice(0, 140)}) -> tạm nghỉ ${cooldownSec}s, chuyển mượt sang cổng kế tiếp.`,
+        );
       }
     } else if (gateway === 'groq') {
       const { apiKey: groqKey } = getAiConfig();
-      if (!groqKey) continue;
+      if (!groqKey || skipGateways.has('groq') || isProviderCoolingDown('api/groq')) {
+        continue;
+      }
       try {
-        return await callGroqChatCompletion(options);
+        const res = await callGroqChatCompletion(options);
+        const check = validateAiResponseQuality(res.content);
+        if (!check.valid) {
+          throw new Error(`Groq phản hồi không đạt chuẩn: ${check.reason}`);
+        }
+        markProviderSuccess('api/groq');
+        return { ...res, content: check.cleaned };
       } catch (groqErr) {
         const reason = groqErr instanceof Error ? groqErr.message : String(groqErr);
+        const cooldownSec = markProviderFailure('api/groq', reason);
         gatewayErrors.push(`Groq: ${reason}`);
-        console.error('[AI-Provider] Cổng 2 Groq thất bại, chuyển cổng kế tiếp:', reason);
+        console.warn(
+          `[AI-Router] Cổng Groq lỗi (${reason.slice(0, 140)}) -> tạm nghỉ ${cooldownSec}s, chuyển mượt sang cổng kế tiếp.`,
+        );
       }
     } else if (gateway === 'free') {
       try {
@@ -1374,14 +1866,14 @@ async function executeSingleTurn(options: AiCompletionOptions): Promise<AiComple
           throw freeErr;
         }
         const reason = freeErr instanceof Error ? freeErr.message : String(freeErr);
-        gatewayErrors.push(`Free Gateway: ${reason}`);
-        console.error('[AI-Provider] Cổng 3 Free Gateway thất bại:', reason);
+        gatewayErrors.push(`Keyless Pool: ${reason}`);
+        console.error('[AI-Router] Toàn bộ Pool AI không cần API Key thất bại:', reason);
       }
     }
   }
 
-  console.error('[AI-Provider] Toàn bộ các cổng AI đều thất bại:', gatewayErrors.join(' | '));
-  throw new Error('Tất cả các cổng AI trực tuyến (Gemini, Groq và Free Gateway) đều không phản hồi');
+  console.error('[AI-Router] Toàn bộ các cổng AI đều thất bại:', gatewayErrors.join(' | '));
+  throw new Error('Tất cả các cổng AI trực tuyến (API Key và Pool không cần API Key) đều không phản hồi.');
 }
 
 /**
@@ -1491,11 +1983,12 @@ export async function callAiChatStream(
   const hasImages = hasVisionImages(cleanOptions.messages);
   const { apiKey: groqKey, envModel: groqModel, baseUrl: groqBaseUrl } = getAiConfig();
 
-  // 1. Thử stream trực tiếp qua Groq nếu KHÔNG có ảnh và có Groq key
-  // (Nếu CÓ ảnh, chuyển thẳng xuống callAiChatCompletion để chạy luồng Vision Multimodal chuyên biệt!)
-  if (!hasImages && groqKey) {
+  // 1. Thử stream trực tiếp qua Groq nếu KHÔNG có ảnh, có Groq key và Groq không bị cooldown
+  // (Nếu CÓ ảnh hoặc không có key, chuyển thẳng xuống callAiChatCompletion để chạy Vision / Keyless Round-Robin!)
+  if (!hasImages && groqKey && !isProviderCoolingDown('api/groq')) {
     try {
-      const groq = new Groq({ apiKey: groqKey, baseURL: groqBaseUrl });
+      const groqSdkBaseUrl = groqBaseUrl.replace(/\/openai\/v1\/?$/i, '') || 'https://api.groq.com';
+  const groq = new Groq({ apiKey: groqKey, baseURL: groqSdkBaseUrl });
       const candidateList = await buildCandidateList(groqKey, groqBaseUrl, cleanOptions.preferredModel, groqModel);
       let hasTriedDiscovery = false;
 

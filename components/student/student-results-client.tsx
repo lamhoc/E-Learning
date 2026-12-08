@@ -606,6 +606,7 @@ export function StudentResultsClient({
       {tutorItem && (
         <ExamTutorDrawer
           attemptId={tutorItem.id}
+          examId={tutorItem.examId}
           examTitle={tutorItem.examTitle}
           attemptNo={tutorItem.attemptNo}
           isOpenControlled={Boolean(tutorItem)}

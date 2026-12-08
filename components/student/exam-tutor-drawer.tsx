@@ -11,6 +11,7 @@ import {
   LoaderCircle,
   MessageCircleQuestion,
   RefreshCw,
+  RotateCcw,
   Sparkles,
   X,
 } from 'lucide-react';
@@ -27,6 +28,12 @@ import {
   type ChatImageAttachment,
 } from '@/lib/chat-attachments';
 import { extractTextFromImagesClient } from '@/lib/client-ocr';
+import {
+  clearChatHistory,
+  loadChatHistory,
+  saveChatHistory,
+  type PersistedChatMessage,
+} from '@/lib/chat-history-storage';
 import type { ExamContextPayload, ExamContextQuestion } from '@/lib/exam-tutor-context';
 import type { AttemptReviewQuestion } from '@/lib/student-exam-review';
 
@@ -39,6 +46,7 @@ type TutorMessage = {
 
 type ExamTutorDrawerProps = {
   attemptId: string;
+  examId?: string;
   examTitle: string;
   attemptNo: number;
   variant?: 'button' | 'banner';
@@ -46,6 +54,26 @@ type ExamTutorDrawerProps = {
   onOpenChange?: (open: boolean) => void;
   initialQuestionNumber?: number | null;
 };
+
+function toPersistedDrawerMessages(list: TutorMessage[]): PersistedChatMessage[] {
+  return list
+    .filter((m) => m.content.trim().length > 0 || (Array.isArray(m.images) && m.images.length > 0))
+    .map((m) => ({
+      id: m.id,
+      role: m.sender === 'assistant' ? 'assistant' : 'user',
+      content: m.content,
+      ...(m.images && m.images.length > 0 ? { images: m.images } : {}),
+    }));
+}
+
+function fromPersistedDrawerMessages(list: PersistedChatMessage[]): TutorMessage[] {
+  return list.map((m) => ({
+    id: m.id,
+    sender: m.role === 'assistant' ? 'assistant' : 'student',
+    content: m.content,
+    ...(m.images && m.images.length > 0 ? { images: m.images } : {}),
+  }));
+}
 
 function toExamContextQuestion(
   q: AttemptReviewQuestion,
@@ -93,6 +121,7 @@ function toExamContextQuestion(
 
 export function ExamTutorDrawer({
   attemptId,
+  examId,
   examTitle,
   attemptNo,
   variant = 'button',
@@ -148,6 +177,30 @@ export function ExamTutorDrawer({
   }, [hasActiveCooldown]);
 
   const messageEndRef = useRef<HTMLDivElement>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const sessionEpochRef = useRef(0);
+  const userIdentifierRef = useRef<string>('');
+  const resolvedExamIdRef = useRef<string>(examId || '');
+
+  function getDrawerScope(): string {
+    const eid = resolvedExamIdRef.current || examId || 'exam';
+    return `exam_tutor_${eid}_${attemptId}`;
+  }
+
+  function persistDrawerMessages(nextList: TutorMessage[]) {
+    const uid = userIdentifierRef.current;
+    if (!uid) return;
+    const clean = toPersistedDrawerMessages(nextList);
+    if (clean.length === 0) return;
+    void saveChatHistory(uid, getDrawerScope(), clean);
+  }
+
+  // Dọn dẹp AbortController khi unmount
+  useEffect(() => {
+    return () => {
+      abortControllerRef.current?.abort();
+    };
+  }, []);
 
   // Tự động cuộn mượt xuống tin nhắn mới nhất
   useEffect(() => {
@@ -169,8 +222,18 @@ export function ExamTutorDrawer({
   async function openTutor() {
     setIsOpen(true);
     setError('');
-    if (conversationId || isLoadingHistory) return;
+    if (isLoadingHistory) return;
+    if (conversationId) {
+      // Đồng bộ lại lịch sử cục bộ nếu ngăn kéo khác cùng attempt vừa gửi hoặc xóa đoạn chat
+      const uid = userIdentifierRef.current;
+      if (uid) {
+        const latestLocal = await loadChatHistory(uid, getDrawerScope());
+        setMessages(fromPersistedDrawerMessages(latestLocal));
+      }
+      return;
+    }
 
+    const openEpoch = sessionEpochRef.current;
     setIsLoadingHistory(true);
     try {
       const response = await fetch('/api/student/exam-tutor', {
@@ -183,18 +246,61 @@ export function ExamTutorDrawer({
         throw new Error(payload.error || 'Không thể mở gia sư AI.');
       }
 
+      if (sessionEpochRef.current !== openEpoch) return;
+
+      if (typeof payload.examId === 'string' && payload.examId.trim()) {
+        resolvedExamIdRef.current = payload.examId.trim();
+      }
+      if (typeof payload.userId === 'string' && payload.userId.trim()) {
+        userIdentifierRef.current = payload.userId.trim();
+      }
+
       setConversationId(payload.conversationId);
       if (typeof payload.subjectName === 'string' && payload.subjectName.trim()) {
         setSubjectName(payload.subjectName);
       }
-      setMessages(payload.messages ?? []);
+
+      const serverMessages: TutorMessage[] = Array.isArray(payload.messages) ? payload.messages : [];
+      const uid = userIdentifierRef.current;
+      const scope = getDrawerScope();
+      const localPersisted = uid ? await loadChatHistory(uid, scope) : [];
+      const localMessages = fromPersistedDrawerMessages(localPersisted);
+
+      if (sessionEpochRef.current !== openEpoch) return;
+
+      // Đồng bộ server DB + ảnh thumbnail lưu bền vững phía Client (IndexedDB/localStorage)
+      let hydratedMessages: TutorMessage[] = [];
+      if (serverMessages.length > 0) {
+        const localStudentWithImages = localMessages.filter(
+          (m) => m.sender === 'student' && Array.isArray(m.images) && m.images.length > 0,
+        );
+        hydratedMessages = serverMessages.map((sm) => {
+          if (sm.sender !== 'student' || localStudentWithImages.length === 0) return sm;
+          const cleanServerHead = sm.content.split('\n[')[0].trim();
+          const matchedLocal = localStudentWithImages.find(
+            (lm) => lm.content.trim() === cleanServerHead || sm.content.startsWith(lm.content.trim()),
+          );
+          return matchedLocal?.images ? { ...sm, images: matchedLocal.images } : sm;
+        });
+        if (uid) {
+          void saveChatHistory(uid, scope, toPersistedDrawerMessages(hydratedMessages));
+        }
+      } else if (localMessages.length > 0) {
+        // Nếu DB trống nhưng client còn bản lưu cũ chưa đồng bộ -> xóa cache cũ để nhất quán
+        if (uid) {
+          void clearChatHistory(uid, scope);
+        }
+        hydratedMessages = [];
+      }
+
+      setMessages(hydratedMessages);
       const loadedQuestions: AttemptReviewQuestion[] = payload.questions ?? [];
       setQuestions(loadedQuestions);
       const isAllowed = Boolean(payload.showAnswers);
       setShowAnswers(isAllowed);
 
       // Nếu đã có sẵn nhiều tin nhắn hội thoại cũ và không truyền câu cụ thể -> thu gọn danh sách để đọc rộng
-      if ((payload.messages?.length ?? 0) > 0 && !initialQuestionNumber) {
+      if (hydratedMessages.length > 0 && !initialQuestionNumber) {
         setIsQuestionsCollapsed(true);
       }
 
@@ -210,9 +316,13 @@ export function ExamTutorDrawer({
         if (found) setSelectedQuestion(found);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Không thể mở gia sư AI.');
+      if (sessionEpochRef.current === openEpoch) {
+        setError(err instanceof Error ? err.message : 'Không thể mở gia sư AI.');
+      }
     } finally {
-      setIsLoadingHistory(false);
+      if (sessionEpochRef.current === openEpoch) {
+        setIsLoadingHistory(false);
+      }
     }
   }
 
@@ -273,16 +383,23 @@ export function ExamTutorDrawer({
     // Tự động thu gọn danh sách câu hỏi ngay khi gửi để mở rộng tối đa không gian đọc câu trả lời
     setIsQuestionsCollapsed(true);
 
+    const currentEpoch = sessionEpochRef.current;
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+    const isStale = () => sessionEpochRef.current !== currentEpoch || controller.signal.aborted;
+
     const pendingId = `pending-${Date.now()}`;
-    setMessages((current) => [
-      ...current,
-      {
-        id: pendingId,
-        sender: 'student',
-        content,
-        ...(hasImages ? { images: attachedImages } : {}),
-      },
-    ]);
+    const studentMessage: TutorMessage = {
+      id: pendingId,
+      sender: 'student',
+      content,
+      ...(hasImages ? { images: attachedImages } : {}),
+    };
+    setMessages((current) => {
+      const next = [...current, studentMessage];
+      persistDrawerMessages(next);
+      return next;
+    });
     setDraft('');
     setImages([]);
     setError('');
@@ -308,11 +425,14 @@ export function ExamTutorDrawer({
       const response = await fetch('/api/student/exam-tutor', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
         body: JSON.stringify({
           ...requestBodyBase,
           ...(hasImages ? { images: toApiImagePayloads(attachedImages) } : {}),
         }),
       });
+
+      if (isStale()) return;
 
       if (!response.ok) {
         const payload = (await response.json().catch(() => ({}))) as {
@@ -337,14 +457,18 @@ export function ExamTutorDrawer({
           error?: string;
         };
 
+        if (isStale()) return;
+
         if (jsonPayload.needsClientOcr && hasImages) {
           setLoadingStatusText('Đang đọc chữ từ hình ảnh (5%)...');
           const ocrResult = await extractTextFromImagesClient(
             attachedImages,
             (_pct, statusText) => {
-              setLoadingStatusText(statusText);
+              if (!isStale()) setLoadingStatusText(statusText);
             },
           );
+
+          if (isStale()) return;
 
           const extractedText = ocrResult.text.trim();
           if (extractedText.length < 3) {
@@ -357,11 +481,14 @@ export function ExamTutorDrawer({
           const ocrResponse = await fetch('/api/student/exam-tutor', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
+            signal: controller.signal,
             body: JSON.stringify({
               ...requestBodyBase,
               ocrExtractedText: extractedText,
             }),
           });
+
+          if (isStale()) return;
 
           if (!ocrResponse.ok) {
             const errPayload = (await ocrResponse.json().catch(() => ({}))) as {
@@ -399,6 +526,10 @@ export function ExamTutorDrawer({
 
       while (true) {
         const { done, value } = await reader.read();
+        if (isStale()) {
+          void reader.cancel().catch(() => {});
+          return;
+        }
         if (done) break;
         reply += decoder.decode(value, { stream: true });
         setMessages((current) =>
@@ -408,19 +539,32 @@ export function ExamTutorDrawer({
         );
       }
 
+      if (isStale()) return;
+
       reply += decoder.decode();
-      setMessages((current) =>
-        current.map((message) =>
+      setMessages((current) => {
+        const updated = current.map((message) =>
           message.id === `assistant-${pendingId}` ? { ...message, content: reply } : message,
-        ),
-      );
+        );
+        persistDrawerMessages(updated);
+        return updated;
+      });
     } catch (err) {
-      setMessages((current) =>
-        current.filter(
+      if (isStale() || (err instanceof DOMException && err.name === 'AbortError')) {
+        return;
+      }
+      setMessages((current) => {
+        const rolledBack = current.filter(
           (message) =>
             message.id !== pendingId && message.id !== `assistant-${pendingId}`,
-        ),
-      );
+        );
+        if (rolledBack.length > 0) {
+          persistDrawerMessages(rolledBack);
+        } else if (userIdentifierRef.current) {
+          void clearChatHistory(userIdentifierRef.current, getDrawerScope());
+        }
+        return rolledBack;
+      });
       setFailedPayload({
         text: rawText,
         images: attachedImages,
@@ -435,8 +579,50 @@ export function ExamTutorDrawer({
       const message = err instanceof Error ? err.message : 'Gia sư AI gặp lỗi khi trả lời.';
       setError(message);
     } finally {
-      setIsSending(false);
-      setLoadingStatusText('Gia sư AI đang phân tích và soạn lời giải...');
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null;
+      }
+      if (sessionEpochRef.current === currentEpoch) {
+        setIsSending(false);
+        setLoadingStatusText('Gia sư AI đang phân tích và soạn lời giải...');
+      }
+    }
+  }
+
+  async function handleStartNewChat() {
+    // Hủy lập tức mọi request AI đang stream dở để tin cũ không bao giờ đè lên đoạn chat mới
+    sessionEpochRef.current += 1;
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+    }
+
+    setIsSending(false);
+    setLoadingStatusText('Gia sư AI đang phân tích và soạn lời giải...');
+    setMessages([]);
+    setDraft('');
+    setImages([]);
+    setError('');
+    setFailedPayload(null);
+    setRetryAtMs(null);
+    setSelectedQuestion(null);
+    setIsQuestionsCollapsed(false);
+    setCopiedId(null);
+
+    const uid = userIdentifierRef.current;
+    if (uid) {
+      await clearChatHistory(uid, getDrawerScope());
+    }
+
+    // Xóa đồng bộ lịch sử trong SQL Server để F5 tuyệt đối không hồi sinh đoạn chat cũ
+    try {
+      await fetch('/api/student/exam-tutor', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'reset', attemptId }),
+      });
+    } catch {
+      // Nếu mất mạng vẫn đảm bảo local đã xóa sạch
     }
   }
 
@@ -539,15 +725,26 @@ export function ExamTutorDrawer({
                 </div>
               </div>
 
-              <button
-                type="button"
-                aria-label="Đóng"
-                disabled={isSending}
-                onClick={() => setIsOpen(false)}
-                className="rounded-lg p-2 text-white/80 transition hover:bg-white/15 hover:text-white disabled:opacity-40 cursor-pointer shrink-0"
-              >
-                <X aria-hidden="true" className="size-5" />
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => void handleStartNewChat()}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-white/25 bg-white/10 hover:bg-white/20 px-2.5 py-1.5 text-xs font-semibold text-white transition cursor-pointer shrink-0 whitespace-nowrap"
+                  title="Xóa lịch sử chữa đề này và bắt đầu đoạn chat mới"
+                >
+                  <RotateCcw aria-hidden="true" className="size-3.5 text-[#FACC15]" />
+                  <span>Đoạn chat mới</span>
+                </button>
+                <button
+                  type="button"
+                  aria-label="Đóng"
+                  disabled={isSending}
+                  onClick={() => setIsOpen(false)}
+                  className="rounded-lg p-2 text-white/80 transition hover:bg-white/15 hover:text-white disabled:opacity-40 cursor-pointer shrink-0"
+                >
+                  <X aria-hidden="true" className="size-5" />
+                </button>
+              </div>
             </header>
 
             {/* ── KHU VỰC DANH SÁCH CÂU HỎI TRONG BÀI THI (Tự động thu gọn thành 1 dòng gọn gàng khi chat) ── */}
