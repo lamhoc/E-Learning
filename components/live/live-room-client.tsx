@@ -237,6 +237,8 @@ export function LiveRoomClient({
   const camStreamRef = useRef<MediaStream | null>(null);
   const micStreamRef = useRef<MediaStream | null>(null);
   const screenStreamRef = useRef<MediaStream | null>(null);
+  const screenAudioMixCtxRef = useRef<AudioContext | null>(null);
+  const mixedAudioTrackRef = useRef<MediaStreamTrack | null>(null);
   const camOnRef = useRef(false);
   const micOnRef = useRef(false);
   const screenSharingRef = useRef(false);
@@ -335,6 +337,9 @@ export function LiveRoomClient({
   }, []);
 
   const getActiveLocalAudioTrack = useCallback((): MediaStreamTrack | null => {
+    if (screenSharingRef.current && mixedAudioTrackRef.current?.readyState === 'live') {
+      return mixedAudioTrackRef.current;
+    }
     const audioTrack = micStreamRef.current
       ?.getAudioTracks()
       .find((t) => t.readyState === 'live');
@@ -821,6 +826,29 @@ export function LiveRoomClient({
         }
       };
 
+      // 4. Bắt sự kiện onnegotiationneeded theo chuẩn Perfect Negotiation khi có transceiver thực sự cần thương lượng lại
+      pc.onnegotiationneeded = () => {
+        if (
+          hasCleanedUpRef.current ||
+          entry.makingOffer ||
+          pc.signalingState !== 'stable' ||
+          !pc.currentRemoteDescription
+        ) {
+          return;
+        }
+        const needsRenegotiation = pc
+          .getTransceivers()
+          .some(
+            (t) =>
+              t.currentDirection !== 'stopped' &&
+              t.direction === 'sendrecv' &&
+              t.currentDirection !== 'sendrecv',
+          );
+        if (needsRenegotiation) {
+          void sendOfferToPeerRef.current(peerUserId);
+        }
+      };
+
       return entry;
     },
     [closePeer, normalizedMyId, publishRemoteStream, sendSignal],
@@ -1156,6 +1184,19 @@ export function LiveRoomClient({
       }
     });
     screenStreamRef.current = null;
+
+    if (mixedAudioTrackRef.current) {
+      try {
+        mixedAudioTrackRef.current.stop();
+      } catch {
+        // ignore
+      }
+      mixedAudioTrackRef.current = null;
+    }
+    if (screenAudioMixCtxRef.current && screenAudioMixCtxRef.current.state !== 'closed') {
+      void screenAudioMixCtxRef.current.close().catch(() => {});
+    }
+    screenAudioMixCtxRef.current = null;
 
     camOnRef.current = false;
     micOnRef.current = false;
@@ -1800,10 +1841,26 @@ export function LiveRoomClient({
     [rebuildLocalDisplayStream, syncOutgoingTrackToAllPeers],
   );
 
-  // ── Screen Share (Start / Stop / Browser Native Stop Button Restoring Camera Without Breaking Mic) ──
+  // ── Screen Share (Start / Stop / Browser Native Stop Button Restoring Camera & Mic Seamlessly) ──
+  const cleanupScreenAudioMix = useCallback(() => {
+    if (mixedAudioTrackRef.current) {
+      try {
+        mixedAudioTrackRef.current.stop();
+      } catch {
+        // ignore
+      }
+      mixedAudioTrackRef.current = null;
+    }
+    if (screenAudioMixCtxRef.current && screenAudioMixCtxRef.current.state !== 'closed') {
+      void screenAudioMixCtxRef.current.close().catch(() => {});
+    }
+    screenAudioMixCtxRef.current = null;
+  }, []);
+
   const stopScreenShare = useCallback(async () => {
     if (!screenSharingRef.current && !screenStreamRef.current) return;
 
+    const hadMixedAudio = Boolean(mixedAudioTrackRef.current);
     screenStreamRef.current?.getTracks().forEach((t) => {
       t.onended = null;
       try {
@@ -1813,6 +1870,7 @@ export function LiveRoomClient({
       }
     });
     screenStreamRef.current = null;
+    cleanupScreenAudioMix();
     screenSharingRef.current = false;
     setScreenSharing(false);
 
@@ -1822,8 +1880,13 @@ export function LiveRoomClient({
 
     rebuildLocalDisplayStream();
     await syncOutgoingTrackToAllPeers('video', restoredCamTrack);
+    if (hadMixedAudio) {
+      const restoredMicTrack =
+        micStreamRef.current?.getAudioTracks().find((t) => t.readyState === 'live') ?? null;
+      await syncOutgoingTrackToAllPeers('audio', restoredMicTrack);
+    }
     broadcastMediaState({ screenSharing: false });
-  }, [broadcastMediaState, rebuildLocalDisplayStream, syncOutgoingTrackToAllPeers]);
+  }, [broadcastMediaState, cleanupScreenAudioMix, rebuildLocalDisplayStream, syncOutgoingTrackToAllPeers]);
 
   const toggleScreenShare = useCallback(async () => {
     if (isTogglingScreen) return;
@@ -1844,10 +1907,24 @@ export function LiveRoomClient({
 
     setIsTogglingScreen(true);
     try {
-      const displayStream = await navigator.mediaDevices.getDisplayMedia({
-        video: { frameRate: { ideal: 30 } },
-        audio: false,
-      });
+      let displayStream: MediaStream;
+      try {
+        // Hỗ trợ chia sẻ âm thanh tab trình duyệt nếu người dùng chọn
+        displayStream = await navigator.mediaDevices.getDisplayMedia({
+          video: { frameRate: { ideal: 30 } },
+          audio: true,
+        });
+      } catch (firstErr) {
+        const errName = firstErr instanceof Error ? firstErr.name : '';
+        if (errName === 'NotAllowedError' || errName === 'AbortError') {
+          throw firstErr;
+        }
+        displayStream = await navigator.mediaDevices.getDisplayMedia({
+          video: { frameRate: { ideal: 30 } },
+          audio: false,
+        });
+      }
+
       const screenTrack = displayStream.getVideoTracks()[0];
       if (!screenTrack) return;
 
@@ -1855,6 +1932,38 @@ export function LiveRoomClient({
       screenSharingRef.current = true;
       setScreenSharing(true);
       setPinnedUserId(normalizedMyId);
+
+      // Nếu tab trình chiếu có kèm âm thanh -> trộn mượt cùng Micro qua Web Audio để không làm mất giọng nói
+      const screenAudioTrack = displayStream.getAudioTracks()[0] ?? null;
+      if (screenAudioTrack && typeof window !== 'undefined') {
+        const AudioCtx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+        if (AudioCtx) {
+          try {
+            cleanupScreenAudioMix();
+            const ctx = new AudioCtx();
+            const dest = ctx.createMediaStreamDestination();
+            ctx.createMediaStreamSource(new MediaStream([screenAudioTrack])).connect(dest);
+            const liveMic = micStreamRef.current
+              ?.getAudioTracks()
+              .find((t) => t.readyState === 'live');
+            if (liveMic) {
+              ctx.createMediaStreamSource(new MediaStream([liveMic])).connect(dest);
+            }
+            const mixed = dest.stream.getAudioTracks()[0] ?? null;
+            if (mixed) {
+              screenAudioMixCtxRef.current = ctx;
+              mixedAudioTrackRef.current = mixed;
+              await syncOutgoingTrackToAllPeers('audio', mixed);
+            } else {
+              void ctx.close().catch(() => {});
+            }
+          } catch {
+            // Fallback giữ nguyên track mic hiện tại
+          }
+        }
+      }
 
       screenTrack.onended = () => {
         void stopScreenShare();
@@ -1873,6 +1982,7 @@ export function LiveRoomClient({
     }
   }, [
     broadcastMediaState,
+    cleanupScreenAudioMix,
     isTogglingScreen,
     normalizedMyId,
     rebuildLocalDisplayStream,
