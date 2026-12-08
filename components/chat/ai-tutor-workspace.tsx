@@ -693,7 +693,7 @@ export function AiTutorWorkspace({
                     {/* Bong bóng tin nhắn & thanh công cụ */}
                     <div className="flex flex-col min-w-0 max-w-[90%] sm:max-w-[82%] lg:max-w-[76%]">
                       <div
-                        className={`rounded-2xl px-4 py-3 text-sm leading-relaxed break-words ${
+                        className={`min-w-0 max-w-full overflow-x-hidden rounded-2xl px-4 py-3 text-sm leading-relaxed break-words ${
                           msg.role === 'user'
                             ? 'rounded-tr-sm bg-[#17372e] text-white shadow-2xs'
                             : msg.isError

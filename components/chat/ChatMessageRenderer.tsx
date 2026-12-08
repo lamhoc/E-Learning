@@ -2,14 +2,18 @@
 
 import React, { useMemo, useState } from 'react';
 import katex from 'katex';
-import { Check, Copy, FileText, Lightbulb, Target } from 'lucide-react';
+import { Check, Copy, ExternalLink, FileText, Lightbulb, Target } from 'lucide-react';
 import {
   decodeHtmlEntities,
   cleanInternalConfigTags,
-  normalizeMathInput,
 } from '@/lib/math-utils';
 import { convertMarkdownTablesToLines } from '@/lib/anti-table-processor';
 import { balanceStreamingDelimiters } from '@/lib/ai-continuation';
+import {
+  formatReadableUrlLabel,
+  stripTrailingUrlPunctuation,
+  toSafeHref,
+} from '@/lib/chat-link-utils';
 
 type ChatMessageRendererProps = {
   content?: string | null;
@@ -20,6 +24,7 @@ type InlineToken =
   | { type: 'math-block'; value: string }
   | { type: 'math-inline'; value: string }
   | { type: 'code-inline'; value: string }
+  | { type: 'link'; label: string; href: string }
   | { type: 'bold'; value: string }
   | { type: 'italic'; value: string }
   | { type: 'text'; value: string };
@@ -38,20 +43,24 @@ type BlockItem =
   | { type: 'paragraph'; text: string };
 
 /**
- * Tokenize một dòng văn bản thành các token định dạng (Toán KaTeX, In đậm, Code, In nghiêng, Text)
- * và loại bỏ triệt để mọi dấu ** mồ côi.
+ * Tokenize một dòng văn bản thành các token định dạng (Toán KaTeX, Code, Link, In đậm, In nghiêng, Text)
+ * theo thứ tự bảo vệ tuyệt đối khối toán & code trước khi tách link và loại bỏ dấu ** mồ côi.
  */
 function tokenizeInline(text: string): InlineToken[] {
   const tokens: InlineToken[] = [];
   if (!text) return tokens;
 
-  // Regex nhận diện lần lượt từ trái sang phải:
+  // Regex nhận diện lần lượt từ trái sang phải (ưu tiên bảo vệ Toán & Code trước Link):
   // 1. $$...$$ (Block math)
   // 2. $...$ (Inline math)
   // 3. `...` (Inline code)
-  // 4. **...** (Bold)
-  // 5. *...* (Italic)
-  const regex = /\$\$([\s\S]+?)\$\$|\$([^\$\n]+?)\$|`([^`\n]+?)`|\*\*([^\n*]+?)\*\*|\*([^\n*]+?)\*/g;
+  // 4. [label](url) hoặc [label](<url>) (Markdown link — hỗ trợ ngoặc cân bằng trong URL Wikipedia)
+  // 5. <https://...> (Autolink bọc ngoặc nhọn)
+  // 6. https://... hoặc http://... (Bare URL)
+  // 7. **...** (Bold)
+  // 8. *...* (Italic)
+  const regex =
+    /\$\$([\s\S]+?)\$\$|\$([^\$\n]+?)\$|`([^`\n]+?)`|\[([^\]\n]+?)\]\(\s*<?([^\s<>()]+(?:\([^\s<>()]*\)[^\s<>()]*)*)>?\s*\)|<(https?:\/\/[^<>\s]+)>|(https?:\/\/[^\s<>'"]+)|\*\*([^\n*]+?)\*\*|\*([^\n*]+?)\*/g;
 
   let lastIndex = 0;
   let match: RegExpExecArray | null;
@@ -70,17 +79,62 @@ function tokenizeInline(text: string): InlineToken[] {
       tokens.push({ type: 'math-inline', value: match[2].trim() });
     } else if (match[3] !== undefined) {
       tokens.push({ type: 'code-inline', value: match[3] });
-    } else if (match[4] !== undefined) {
-      tokens.push({ type: 'bold', value: match[4] });
-    } else if (match[5] !== undefined) {
-      tokens.push({ type: 'italic', value: match[5] });
+    } else if (match[4] !== undefined && match[5] !== undefined) {
+      // Markdown link [label](url) — chặn XSS tuyệt đối với protocol ngoài http/https
+      const rawLabel = match[4].trim();
+      const safeHref = toSafeHref(match[5]);
+      if (safeHref) {
+        tokens.push({
+          type: 'link',
+          label: rawLabel || formatReadableUrlLabel(safeHref),
+          href: safeHref,
+        });
+      } else {
+        tokens.push({ type: 'text', value: rawLabel.replace(/\*\*/g, '') });
+      }
+    } else if (match[6] !== undefined) {
+      // Autolink <https://...> — bỏ cặp dấu < > và tạo thẻ <a>
+      const { url, trailing } = stripTrailingUrlPunctuation(match[6]);
+      const safeHref = toSafeHref(url);
+      if (safeHref) {
+        tokens.push({
+          type: 'link',
+          label: formatReadableUrlLabel(url),
+          href: safeHref,
+        });
+      } else {
+        tokens.push({ type: 'text', value: match[0] });
+      }
+      if (trailing) {
+        tokens.push({ type: 'text', value: trailing });
+      }
+    } else if (match[7] !== undefined) {
+      // Bare URL https://... — tách dấu câu cuối câu khỏi href
+      const { url, trailing } = stripTrailingUrlPunctuation(match[7]);
+      const safeHref = toSafeHref(url);
+      if (safeHref) {
+        tokens.push({
+          type: 'link',
+          label: formatReadableUrlLabel(url),
+          href: safeHref,
+        });
+      } else {
+        tokens.push({ type: 'text', value: match[7] });
+      }
+      if (trailing) {
+        tokens.push({ type: 'text', value: trailing });
+      }
+    } else if (match[8] !== undefined) {
+      tokens.push({ type: 'bold', value: match[8] });
+    } else if (match[9] !== undefined) {
+      tokens.push({ type: 'italic', value: match[9] });
     }
 
     lastIndex = regex.lastIndex;
   }
 
   if (lastIndex < text.length) {
-    // Làm sạch tuyệt đối mọi dấu ** hoặc * mồ côi ở phần text cuối cùng
+    // Làm sạch tuyệt đối mọi dấu ** mồ côi ở phần text cuối cùng
     const remaining = text.slice(lastIndex).replace(/\*\*/g, '');
     if (remaining) {
       tokens.push({ type: 'text', value: remaining });
@@ -150,6 +204,22 @@ function renderInlineTokens(tokens: InlineToken[]): React.ReactNode {
           >
             {token.value}
           </code>
+        );
+      }
+
+      case 'link': {
+        const cleanLabel = token.label.replace(/\*\*/g, '').replace(/^\*+|\*+$/g, '').trim() || token.href;
+        return (
+          <a
+            key={index}
+            href={token.href}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-blue-600 dark:text-sky-400 underline underline-offset-2 hover:text-blue-500 dark:hover:text-sky-300 inline-flex max-w-full items-center gap-1 break-all font-medium transition-colors"
+          >
+            <span className="min-w-0 break-words">{cleanLabel}</span>
+            <ExternalLink className="w-3.5 h-3.5 inline shrink-0" aria-hidden="true" />
+          </a>
         );
       }
 
@@ -299,14 +369,17 @@ function parseBlocks(rawText: string): BlockItem[] {
     return `$${inner.replace(/\n+/g, ' ')}$`;
   });
 
-  // ── BƯỚC 3: LÀM SẠCH KÝ TỰ THOÁT VÀ BỌC TOÁN TRẦN NGOÀI KHỐI TOÁN ──
-  const parts = text.split(/(__MATH_BLOCK_\d+__|__CODE_BLOCK_\d+__|\$[^\$\n]+?\$)/g);
+  // ── BƯỚC 3: LÀM SẠCH KÝ TỰ THOÁT VÀ BỌC TOÁN TRẦN NGOÀI KHỐI TOÁN / CODE / URL ──
+  const parts = text.split(
+    /(__MATH_BLOCK_\d+__|__CODE_BLOCK_\d+__|\$[^\$\n]+?\$|https?:\/\/[^\s<>'"]+)/g,
+  );
   for (let i = 0; i < parts.length; i++) {
     const part = parts[i];
     if (
       !part.startsWith('__MATH_BLOCK_') &&
       !part.startsWith('__CODE_BLOCK_') &&
-      !part.startsWith('$')
+      !part.startsWith('$') &&
+      !/^https?:\/\//i.test(part)
     ) {
       let segment = part;
       // Khử escape \% -> %, \_ -> _, \& -> &, \$ -> $
@@ -514,7 +587,7 @@ export const ChatMessageRenderer = React.memo(
     if (!content) return null;
 
     return (
-      <div className={`space-y-2.5 leading-relaxed text-sm text-left ${className}`}>
+      <div className={`min-w-0 max-w-full break-words space-y-2.5 leading-relaxed text-sm text-left ${className}`}>
         {blocks.map((block, idx) => {
           switch (block.type) {
             case 'horizontal-rule':
@@ -694,11 +767,11 @@ export const ChatMessageRenderer = React.memo(
               const scoreMatch = block.text.match(/\((\d+(?:[.,]\d+)?\s*(?:đ|điểm|đ\.|pt|pts))\)/i);
 
               return (
-                <div key={idx} className="flex items-start gap-2.5 py-1 px-1 text-left">
+                <div key={idx} className="flex min-w-0 items-start gap-2.5 py-1 px-1 text-left">
                   <span className="shrink-0 select-none font-semibold text-blue-600 dark:text-blue-400 mt-0.5">
                     {block.prefix || '•'}
                   </span>
-                  <div className="flex-1 text-slate-800 dark:text-slate-100 leading-relaxed text-left">
+                  <div className="min-w-0 flex-1 break-words text-slate-800 dark:text-slate-100 leading-relaxed text-left">
                     {scoreMatch ? (
                       <div className="flex flex-wrap items-baseline gap-1.5">
                         <span className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[11px] font-bold bg-purple-100 dark:bg-purple-950/80 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800 shrink-0 select-none">

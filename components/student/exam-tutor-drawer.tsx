@@ -963,7 +963,7 @@ export function ExamTutorDrawer({
                     className={`flex ${message.sender === 'student' ? 'justify-end' : 'justify-start'}`}
                   >
                     <div
-                      className={`max-w-[92%] rounded-2xl px-4 py-3 text-sm leading-relaxed ${
+                      className={`min-w-0 max-w-[92%] overflow-x-hidden break-words rounded-2xl px-4 py-3 text-sm leading-relaxed ${
                         message.sender === 'student'
                           ? 'rounded-br-xs bg-[#154C99] text-white shadow-sm'
                           : 'rounded-bl-xs border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111C2D] text-slate-900 dark:text-slate-100 shadow-xs'

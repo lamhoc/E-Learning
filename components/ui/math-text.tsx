@@ -2,8 +2,10 @@
 
 import React, { useMemo } from 'react';
 import katex from 'katex';
+import { ExternalLink } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { parseSegments } from '@/lib/math-utils';
+import { splitPlainTextWithLinks } from '@/lib/chat-link-utils';
 
 export type MathTextProps = {
   content?: string | null;
@@ -78,16 +80,34 @@ export const MathText = React.memo(
             }
           }
 
-          // Plain text: giữ nguyên xuống dòng từng ý
+          // Plain text: giữ nguyên xuống dòng từng ý và tự động nhận diện liên kết an toàn
           const lines = segment.value.split('\n');
           return (
             <React.Fragment key={index}>
-              {lines.map((line, lIdx) => (
-                <React.Fragment key={lIdx}>
-                  {lIdx > 0 && <br />}
-                  {line}
-                </React.Fragment>
-              ))}
+              {lines.map((line, lIdx) => {
+                const linkParts = splitPlainTextWithLinks(line);
+                return (
+                  <React.Fragment key={lIdx}>
+                    {lIdx > 0 && <br />}
+                    {linkParts.map((part, pIdx) =>
+                      part.type === 'link' ? (
+                        <a
+                          key={pIdx}
+                          href={part.href}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-blue-600 dark:text-sky-400 underline underline-offset-2 hover:text-blue-500 dark:hover:text-sky-300 inline-flex max-w-full items-center gap-1 break-all font-medium transition-colors"
+                        >
+                          <span className="min-w-0 break-words">{part.label}</span>
+                          <ExternalLink className="w-3.5 h-3.5 inline shrink-0" aria-hidden="true" />
+                        </a>
+                      ) : (
+                        <React.Fragment key={pIdx}>{part.value}</React.Fragment>
+                      ),
+                    )}
+                  </React.Fragment>
+                );
+              })}
             </React.Fragment>
           );
         })}

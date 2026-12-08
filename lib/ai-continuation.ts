@@ -109,8 +109,22 @@ export function isTextIncomplete(
     }
   }
 
-  // 3. Kiểm tra dấu toán KaTeX mở mà chưa đóng
+  // 3. Kiểm tra dấu toán KaTeX ($, \[, \() hoặc khối code fence ``` mở mà chưa đóng
   if (hasUnclosedMathDollar(trimmed)) {
+    return true;
+  }
+  const openLatexBlock = (trimmed.match(/\\\[/g) || []).length;
+  const closeLatexBlock = (trimmed.match(/\\\]/g) || []).length;
+  if (openLatexBlock > closeLatexBlock) {
+    return true;
+  }
+  const openLatexInline = (trimmed.match(/\\\(/g) || []).length;
+  const closeLatexInline = (trimmed.match(/\\\)/g) || []).length;
+  if (openLatexInline > closeLatexInline) {
+    return true;
+  }
+  const codeFenceCount = (trimmed.match(/```/g) || []).length;
+  if (codeFenceCount % 2 !== 0) {
     return true;
   }
 
@@ -133,6 +147,8 @@ export function isTextIncomplete(
     lastLine.endsWith('-') ||
     lastLine.endsWith('+') ||
     lastLine.endsWith('/') ||
+    lastLine.endsWith(',') ||
+    lastLine.endsWith('=') ||
     lastLine.endsWith(' và') ||
     lastLine.endsWith(' hoặc') ||
     lastLine.endsWith(' như') ||
@@ -149,8 +165,10 @@ export function isTextIncomplete(
     ['stop', 'end_turn', 'stop_sequence'].includes(finishReason.toLowerCase());
 
   if (!validPunctuation.test(trimmed)) {
-    // Nếu provider đã xác nhận dừng tự nhiên (`stop`) thì chỉ xem là cắt cụt khi dòng cuối bị đứt giữa chừng (quá dài & không phải tiêu đề/gạch đầu dòng ngắn)
-    if (!isNormalStop && lastLine.length > 25 && trimmed.length > 350) {
+    // Phát hiện cả các cổng miễn phí bị cắt ngang quanh mốc ~900-1150 ký tự dù vẫn trả finish_reason='stop'
+    const looksHardTruncatedMidSentence =
+      trimmed.length >= 850 && lastLine.length > 20 && !/^#{1,6}\s/.test(lastLine);
+    if ((!isNormalStop && lastLine.length > 25 && trimmed.length > 350) || looksHardTruncatedMidSentence) {
       return true;
     }
   }

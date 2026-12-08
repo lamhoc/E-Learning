@@ -2,10 +2,17 @@ import { NextResponse } from 'next/server';
 import {
   AiRateLimitError,
   AiVisionUnavailableError,
-  callAiChatStream,
+  callAiChatCompletion,
   sanitizeImageAttachments,
   type AiChatMessage,
 } from '@/lib/ai-provider';
+import {
+  buildAntiHallucinationSystemRules,
+  detectGroundingIntent,
+  retrieveVerifiedSources,
+  verifyAndSanitizeReplyUrls,
+} from '@/lib/ai-grounding';
+import { convertMarkdownTablesToLines } from '@/lib/anti-table-processor';
 import { authorizeReleasedAttempt, ExamTutorError } from '@/lib/ai-exam-tutor';
 import { getStudentAttemptReviewData, type AttemptReviewQuestion } from '@/lib/student-exam-review';
 import { getRepo } from '@/lib/db/data-source';
@@ -308,18 +315,39 @@ QUY CHẾ BẢO MẬT PHÒNG THI ĐẶC BIỆT: Giảng viên ĐANG KHÓA ĐÁP 
    - Trình bày chi tiết từng dòng, có khoảng cách giữa các ý.
    - Bọc công thức toán bằng KaTeX chuẩn: $...$ trong dòng và $$...$$ riêng dòng.`;
 
+    // TẦNG 1: Grounding nhẹ khi học sinh hỏi thêm nguồn/kiến thức mở rộng (không có ảnh)
+    const examGrounding =
+      validImages.length === 0 && !ocrExtractedText
+        ? await retrieveVerifiedSources(userText, {
+            userId: user.id,
+            userRole: 'student',
+          })
+        : {
+            intent: detectGroundingIntent(userText),
+            sources: [],
+            promptBlock: '',
+          };
+
     const fullSystemPrompt = [
       systemPromptRules,
+      buildAntiHallucinationSystemRules({
+        ...examGrounding.intent,
+        isMathOrCodeSelfCheck: true,
+      }),
       systemContextBlock,
       ...(validImages.length > 0 || ocrExtractedText ? [buildVisionSystemPromptAddition()] : []),
     ].join('\n\n');
 
-    // Gắn trực tiếp khối ngữ cảnh câu hỏi (và văn bản OCR nếu đang fallback OCR) ngay trước yêu cầu của học sinh
+    // Gắn trực tiếp khối ngữ cảnh câu hỏi (và nguồn xác thực / văn bản OCR nếu có) ngay trước yêu cầu của học sinh
     const userPromptCore = ocrExtractedText
       ? buildOcrPromptMessage(ocrExtractedText, userText)
       : `YÊU CẦU CỦA HỌC SINH: ${userText}`;
 
-    const enrichedLatestUserMessage = `${userFocusBlock}\n\n${userPromptCore}`;
+    const enrichedLatestUserMessage = [
+      userFocusBlock,
+      ...(examGrounding.promptBlock ? [examGrounding.promptBlock] : []),
+      userPromptCore,
+    ].join('\n\n');
 
     const messages: AiChatMessage[] = [
       {
@@ -337,17 +365,27 @@ QUY CHẾ BẢO MẬT PHÒNG THI ĐẶC BIỆT: Giảng viên ĐANG KHÓA ĐÁP 
       },
     ];
 
-    let completion;
+    // Gọi AI ở temperature 0.15 + chạy TẦNG 3 Live URL Verifier trước khi lưu DB & phát stream
+    let finalCleanReply = '';
     try {
-      const streamRes = await callAiChatStream({
-        temperature: 0.3,
+      const completionRes = await callAiChatCompletion({
+        temperature: 0.15,
         max_tokens: 4096,
         requestTimeoutMs: validImages.length > 0 && !ocrExtractedText ? 20000 : 15000,
         messages,
       });
-      completion = streamRes.stream;
+
+      const noTable = convertMarkdownTablesToLines(completionRes.content || '');
+      const verified = await verifyAndSanitizeReplyUrls(noTable, {
+        verifiedSources: examGrounding.sources,
+        wantsLinks: examGrounding.intent.wantsLinks,
+      });
+      finalCleanReply = verified.sanitizedReply.trim();
     } catch (error) {
-      if (error instanceof AiVisionUnavailableError || (validImages.length > 0 && !ocrExtractedText && !(error instanceof AiRateLimitError))) {
+      if (
+        error instanceof AiVisionUnavailableError ||
+        (validImages.length > 0 && !ocrExtractedText && !(error instanceof AiRateLimitError))
+      ) {
         return NextResponse.json({
           needsClientOcr: true,
           visionError:
@@ -359,20 +397,11 @@ QUY CHẾ BẢO MẬT PHÒNG THI ĐẶC BIỆT: Giảng viên ĐANG KHÓA ĐÁP 
       if (error instanceof AiRateLimitError) {
         return jsonError(error.message, 429, { retryAfterSeconds: error.retryAfterSeconds });
       }
-      console.error('Failed to start AI exam tutor stream:', error);
+      console.error('Failed to get AI exam tutor response:', error);
       throw new ExamTutorError('Không thể kết nối gia sư AI. Vui lòng thử lại.', 502);
     }
 
-    const iterator = completion[Symbol.asyncIterator]();
-    let firstChunk: Awaited<ReturnType<typeof iterator.next>>;
-    try {
-      firstChunk = await iterator.next();
-    } catch (error) {
-      console.error('Exam tutor stream failed before first token:', error);
-      throw new ExamTutorError('Gia sư AI chưa thể trả lời. Vui lòng thử lại.', 502);
-    }
-
-    if (firstChunk.done) {
+    if (!finalCleanReply) {
       throw new ExamTutorError('Gia sư AI chưa tạo được câu trả lời.', 502);
     }
 
@@ -382,44 +411,20 @@ QUY CHẾ BẢO MẬT PHÒNG THI ĐẶC BIỆT: Giảng viên ĐANG KHÓA ĐÁP 
       content: persistedUserMessage,
     });
 
-    const conversationId = conversation.id;
+    await msgRepo.insert({
+      conversation_id: conversation.id,
+      sender: 'assistant',
+      content: finalCleanReply,
+    });
+
     const encoder = new TextEncoder();
     const stream = new ReadableStream<Uint8Array>({
-      async start(controller) {
-        let fullReply = '';
-
-        const emit = (chunk: typeof firstChunk.value) => {
-          const text = chunk.choices[0]?.delta?.content;
-          if (typeof text === 'string' && text) {
-            fullReply += text;
-            controller.enqueue(encoder.encode(text));
-          }
-        };
-
-        try {
-          emit(firstChunk.value);
-          while (true) {
-            const { done, value } = await iterator.next();
-            if (done) break;
-            emit(value);
-          }
-
-          if (!fullReply.trim()) {
-            throw new Error('AI returned an empty exam tutor response.');
-          }
-
-          const messageRepo = await getRepo(AiTutorMessageSchema);
-          await messageRepo.insert({
-            conversation_id: conversationId,
-            sender: 'assistant',
-            content: fullReply.trim(),
-          });
-
-          controller.close();
-        } catch (error) {
-          console.error('Exam tutor stream failed:', error);
-          controller.error(error instanceof Error ? error : new Error('Gia sư AI gặp lỗi.'));
+      start(controller) {
+        const chunks = finalCleanReply.split(/(\s+)/);
+        for (const chunk of chunks) {
+          if (chunk) controller.enqueue(encoder.encode(chunk));
         }
+        controller.close();
       },
     });
 

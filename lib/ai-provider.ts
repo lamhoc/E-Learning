@@ -55,11 +55,11 @@ export type ProviderHealthEntry = {
 
 export const KEYLESS_GATEWAY_IDS = [
   'keyless/ch-at-openai',
-  'keyless/deepai-chat',
-  'keyless/binjie-chat',
   'keyless/apiaifree-openai',
+  'keyless/binjie-chat',
   'keyless/pollinations-openai',
   'keyless/ch-at-get',
+  'keyless/deepai-chat',
 ] as const;
 
 declare global {
@@ -303,12 +303,12 @@ function parseRetryAfterSeconds(bodyText: string, headerVal: string | null): num
   return null;
 }
 
-// Danh sách các model Groq còn hoạt động ổn định theo thứ tự ưu tiên giảm dần (mỗi model có hạn mức TPM/RPM riêng)
+// Danh sách các model Groq ưu tiên mô hình suy luận & kiến thức tiếng Việt chính xác nhất lên đầu
 const DEFAULT_CANDIDATE_MODELS: string[] = [
   'llama-3.3-70b-versatile',
+  'qwen/qwen3-32b',
   'meta-llama/llama-4-scout-17b-16e-instruct',
   'llama-3.1-8b-instant',
-  'qwen/qwen3-32b',
 ];
 
 // Danh sách các model Google Gemini theo thứ tự ưu tiên giảm dần
@@ -905,8 +905,14 @@ export async function callGroqChatCompletion(options: AiCompletionOptions): Prom
 type KeylessGatewaySlot = {
   id: (typeof KEYLESS_GATEWAY_IDS)[number];
   label: string;
+  /** Tier 1 = độ chính xác tiếng Việt & tuân thủ ngữ cảnh cao; Tier 2 = dự phòng khẩn cấp */
+  tier: 1 | 2;
   softPostUseCooldownMs?: number;
-  invoke: (messages: AiChatMessage[], timeoutMs: number) => Promise<AiCompletionResult>;
+  invoke: (
+    messages: AiChatMessage[],
+    timeoutMs: number,
+    temperature?: number,
+  ) => Promise<AiCompletionResult>;
 };
 
 const BROWSER_UA =
@@ -951,6 +957,7 @@ async function invokeKeylessOpenAiEndpoint(params: {
   model: string;
   messages: AiChatMessage[];
   timeoutMs: number;
+  temperature?: number;
   headers?: Record<string, string>;
 }): Promise<AiCompletionResult> {
   const res = await fetchWithTimeout(
@@ -964,6 +971,7 @@ async function invokeKeylessOpenAiEndpoint(params: {
       },
       body: JSON.stringify({
         model: params.model,
+        ...(typeof params.temperature === 'number' ? { temperature: params.temperature } : {}),
         messages: params.messages.map((m) => ({
           role: m.role,
           content: m.content,
@@ -1027,27 +1035,162 @@ function buildKeylessGatewayPool(): KeylessGatewaySlot[] {
     .replace(/^["']|["']$/g, '');
 
   return [
+    // ── TIER 1: Các cổng độ chính xác tiếng Việt & suy luận học thuật cao (ưu tiên xoay vòng chính) ──
     {
       id: 'keyless/ch-at-openai',
       label: 'Ch.at OpenAI-Compatible (gpt-4o-mini)',
-      invoke: (messages, timeoutMs) =>
+      tier: 1,
+      invoke: (messages, timeoutMs, temperature) =>
         invokeKeylessOpenAiEndpoint({
           gatewayId: 'keyless/ch-at-openai',
           endpoint: 'https://ch.at/v1/chat/completions',
           model: 'gpt-4o-mini',
           messages,
           timeoutMs,
+          temperature,
           headers: { 'User-Agent': 'curl/8.0' },
         }),
     },
     {
+      id: 'keyless/apiaifree-openai',
+      label: 'ApiAiFree OpenAI-Compatible (free-ai)',
+      tier: 1,
+      invoke: (messages, timeoutMs, temperature) =>
+        invokeKeylessOpenAiEndpoint({
+          gatewayId: 'keyless/apiaifree-openai',
+          endpoint: 'https://api.apiaifree.com/v1/chat/completions',
+          model: 'free-ai',
+          messages,
+          timeoutMs,
+          temperature,
+        }),
+    },
+    {
+      id: 'keyless/binjie-chat',
+      label: 'Binjie Public AI Chat',
+      tier: 1,
+      invoke: async (messages, timeoutMs) => {
+        const { systemText, chatTurns } = extractSystemAndTurns(messages);
+        const lastIdx = chatTurns.length - 1;
+        const historyLines = chatTurns
+          .slice(0, lastIdx)
+          .slice(-8)
+          .map((m) => `${m.role === 'user' ? 'Người dùng' : 'Gia sư AI'}: ${m.content.slice(0, 700)}`)
+          .join('\n');
+        const latestMsg = chatTurns[lastIdx]?.content || '';
+        const prompt = historyLines
+          ? `[Lịch sử hội thoại trước đó]:\n${historyLines}\n\n[Yêu cầu mới nhất của người dùng]:\n${latestMsg}`
+          : latestMsg;
+
+        const res = await fetchWithTimeout(
+          'https://api.binjie.fun/api/generateStream',
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Origin: 'https://chat18.aichatos.xyz',
+              Referer: 'https://chat18.aichatos.xyz/',
+              'User-Agent': BROWSER_UA,
+            },
+            body: JSON.stringify({
+              prompt,
+              userId: `#/chat/${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+              network: false,
+              system: systemText.slice(0, 3200),
+              withoutContext: true,
+              stream: false,
+            }),
+          },
+          timeoutMs,
+        );
+
+        const rawText = await res.text();
+        if (!res.ok) {
+          const err = new Error(
+            `HTTP ${res.status}: ${rawText.slice(0, 220).replace(/\s+/g, ' ')}`,
+          ) as Error & { status?: number };
+          err.status = res.status;
+          throw err;
+        }
+
+        const check = validateAiResponseQuality(rawText);
+        if (!check.valid) {
+          throw new Error(`Kiểm định chất lượng thất bại: ${check.reason}`);
+        }
+        return {
+          content: check.cleaned,
+          modelUsed: 'keyless/binjie-chat',
+        };
+      },
+    },
+    {
+      id: 'keyless/pollinations-openai',
+      label: 'Pollinations OpenAI-Compatible (openai)',
+      tier: 1,
+      // Pollinations ẩn danh giới hạn 1 lượt/45s theo IP -> tự nghỉ mềm 46s sau khi phục vụ thành công
+      softPostUseCooldownMs: pollinationsKey ? 0 : 46_000,
+      invoke: (messages, timeoutMs, temperature) =>
+        invokeKeylessOpenAiEndpoint({
+          gatewayId: 'keyless/pollinations-openai',
+          endpoint: 'https://text.pollinations.ai/openai',
+          model: pollinationsKey ? 'openai-fast' : 'openai',
+          messages,
+          timeoutMs,
+          temperature,
+          headers: pollinationsKey ? { Authorization: `Bearer ${pollinationsKey}` } : undefined,
+        }),
+    },
+
+    // ── TIER 2: Dự phòng khẩn cấp (chỉ dùng khi toàn bộ Tier 1 tạm lỗi/cooldown) ──
+    {
+      id: 'keyless/ch-at-get',
+      label: 'Ch.at Plain-Text Fallback',
+      tier: 2,
+      invoke: async (messages, timeoutMs) => {
+        const compactPrompt = buildCompactPromptWithHistory(messages, 1600);
+        if (!compactPrompt) {
+          throw new Error('Prompt rỗng cho ch.at GET.');
+        }
+        const res = await fetchWithTimeout(
+          `https://ch.at/?q=${encodeURIComponent(compactPrompt)}`,
+          {
+            method: 'GET',
+            headers: {
+              Accept: 'text/plain',
+              'User-Agent': 'curl/8.0',
+            },
+          },
+          timeoutMs,
+        );
+        const rawText = (await res.text()).trim();
+        if (!res.ok) {
+          const err = new Error(
+            `HTTP ${res.status}: ${rawText.slice(0, 220).replace(/\s+/g, ' ')}`,
+          ) as Error & { status?: number };
+          err.status = res.status;
+          throw err;
+        }
+        const answerMatch = /\bA:\s*([\s\S]+)$/.exec(rawText);
+        const extracted = answerMatch ? answerMatch[1].trim() : rawText;
+        const check = validateAiResponseQuality(extracted);
+        if (!check.valid) {
+          throw new Error(`Kiểm định chất lượng thất bại: ${check.reason}`);
+        }
+        return {
+          content: check.cleaned,
+          modelUsed: 'keyless/ch-at-get',
+        };
+      },
+    },
+    {
       id: 'keyless/deepai-chat',
-      label: 'DeepAI Public Multi-Turn Chat',
+      label: 'DeepAI Public Multi-Turn Fallback',
+      tier: 2,
       invoke: async (messages, timeoutMs) => {
         const { systemText, chatTurns } = extractSystemAndTurns(messages);
         const historyPayload = chatTurns.map((m, idx) => {
           if (idx === 0 && m.role === 'user' && systemText) {
-            const compactSys = systemText.slice(0, 1400);
+            const compactSys = systemText.slice(0, 2200);
             return {
               role: 'user',
               content: `[Hướng dẫn hệ thống]: ${compactSys}\n\n[Câu hỏi]: ${m.content}`,
@@ -1095,171 +1238,47 @@ function buildKeylessGatewayPool(): KeylessGatewaySlot[] {
         };
       },
     },
-    {
-      id: 'keyless/binjie-chat',
-      label: 'Binjie Public AI Chat',
-      invoke: async (messages, timeoutMs) => {
-        const { systemText, chatTurns } = extractSystemAndTurns(messages);
-        const lastIdx = chatTurns.length - 1;
-        const historyLines = chatTurns
-          .slice(0, lastIdx)
-          .slice(-8)
-          .map((m) => `${m.role === 'user' ? 'Người dùng' : 'Gia sư AI'}: ${m.content.slice(0, 700)}`)
-          .join('\n');
-        const latestMsg = chatTurns[lastIdx]?.content || '';
-        const prompt = historyLines
-          ? `[Lịch sử hội thoại trước đó]:\n${historyLines}\n\n[Yêu cầu mới nhất của người dùng]:\n${latestMsg}`
-          : latestMsg;
-
-        const res = await fetchWithTimeout(
-          'https://api.binjie.fun/api/generateStream',
-          {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              Origin: 'https://chat18.aichatos.xyz',
-              Referer: 'https://chat18.aichatos.xyz/',
-              'User-Agent': BROWSER_UA,
-            },
-            body: JSON.stringify({
-              prompt,
-              userId: `#/chat/${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-              network: false,
-              system: systemText.slice(0, 2000),
-              withoutContext: true,
-              stream: false,
-            }),
-          },
-          timeoutMs,
-        );
-
-        const rawText = await res.text();
-        if (!res.ok) {
-          const err = new Error(
-            `HTTP ${res.status}: ${rawText.slice(0, 220).replace(/\s+/g, ' ')}`,
-          ) as Error & { status?: number };
-          err.status = res.status;
-          throw err;
-        }
-
-        const check = validateAiResponseQuality(rawText);
-        if (!check.valid) {
-          throw new Error(`Kiểm định chất lượng thất bại: ${check.reason}`);
-        }
-        return {
-          content: check.cleaned,
-          modelUsed: 'keyless/binjie-chat',
-        };
-      },
-    },
-    {
-      id: 'keyless/apiaifree-openai',
-      label: 'ApiAiFree OpenAI-Compatible (free-ai)',
-      invoke: (messages, timeoutMs) =>
-        invokeKeylessOpenAiEndpoint({
-          gatewayId: 'keyless/apiaifree-openai',
-          endpoint: 'https://api.apiaifree.com/v1/chat/completions',
-          model: 'free-ai',
-          messages,
-          timeoutMs,
-        }),
-    },
-    {
-      id: 'keyless/pollinations-openai',
-      label: 'Pollinations OpenAI-Compatible (openai)',
-      // Pollinations ẩn danh giới hạn 1 lượt/45s theo IP -> tự nghỉ mềm 46s sau khi phục vụ thành công để phân tải sang 4 cổng kia
-      softPostUseCooldownMs: pollinationsKey ? 0 : 46_000,
-      invoke: (messages, timeoutMs) =>
-        invokeKeylessOpenAiEndpoint({
-          gatewayId: 'keyless/pollinations-openai',
-          endpoint: 'https://text.pollinations.ai/openai',
-          model: pollinationsKey ? 'openai-fast' : 'openai',
-          messages,
-          timeoutMs,
-          headers: pollinationsKey ? { Authorization: `Bearer ${pollinationsKey}` } : undefined,
-        }),
-    },
-    {
-      id: 'keyless/ch-at-get',
-      label: 'Ch.at Plain-Text Fallback',
-      invoke: async (messages, timeoutMs) => {
-        const compactPrompt = buildCompactPromptWithHistory(messages, 1400);
-        if (!compactPrompt) {
-          throw new Error('Prompt rỗng cho ch.at GET.');
-        }
-        const res = await fetchWithTimeout(
-          `https://ch.at/?q=${encodeURIComponent(compactPrompt)}`,
-          {
-            method: 'GET',
-            headers: {
-              Accept: 'text/plain',
-              'User-Agent': 'curl/8.0',
-            },
-          },
-          timeoutMs,
-        );
-        const rawText = (await res.text()).trim();
-        if (!res.ok) {
-          const err = new Error(
-            `HTTP ${res.status}: ${rawText.slice(0, 220).replace(/\s+/g, ' ')}`,
-          ) as Error & { status?: number };
-          err.status = res.status;
-          throw err;
-        }
-        // Tách bỏ tiền tố "Q: ... \nA: " từ phản hồi plain-text của ch.at
-        const answerMatch = /\bA:\s*([\s\S]+)$/.exec(rawText);
-        const extracted = answerMatch ? answerMatch[1].trim() : rawText;
-        const check = validateAiResponseQuality(extracted);
-        if (!check.valid) {
-          throw new Error(`Kiểm định chất lượng thất bại: ${check.reason}`);
-        }
-        return {
-          content: check.cleaned,
-          modelUsed: 'keyless/ch-at-get',
-        };
-      },
-    },
   ];
 }
 
 /**
- * Bộ điều phối Xoay vòng Thông minh cho Pool các cổng AI miễn phí KHÔNG cần API Key
- * (Health-Aware Round-Robin + Failover + Anti-Deadlock Full-Cycle Retry):
- * - Phân tải đều bằng `roundRobinIndex` qua 6 cổng đã kiểm chứng sống thực tế (`ch.at`, `DeepAI`, `Binjie`, `ApiAiFree`, `Pollinations`, `ch.at GET`).
- * - Tự động đặt cooldown 60–90s khi cổng gặp lỗi (429/402/401/403/5xx/timeout 15s/nội dung rác) và nhảy ngay sang cổng kế tiếp trong cùng request.
- * - Nếu toàn bộ cổng đều đang cooldown: tự động reset theo thứ tự lỗi cũ nhất + chờ 500ms rồi chạy thêm 1 lượt dự phòng.
+ * Bộ điều phối Xoay vòng Phân tầng Thông minh (Tiered Health-Aware Round-Robin):
+ * - Ưu tiên xoay vòng đều qua 4 cổng Tier 1 có độ chính xác tiếng Việt & học thuật cao nhất
+ *   (`ch-at-openai`, `apiaifree-openai`, `binjie-chat`, `pollinations-openai`).
+ * - Chỉ rơi xuống Tier 2 (`ch-at-get`, `deepai-chat`) khi toàn bộ Tier 1 lỗi/cooldown.
+ * - Truyền tham số `temperature` thấp (0.15) vào các cổng hỗ trợ để giảm tối đa ảo giác.
  */
 export async function callFreeAiChatCompletion(options: AiCompletionOptions): Promise<AiCompletionResult> {
   const timeoutMs = options.requestTimeoutMs
     ? Math.min(Math.max(options.requestTimeoutMs, 12000), 25000)
     : 15000;
 
+  const temperature = options.temperature ?? 0.15;
   const pool = buildKeylessGatewayPool();
   const skipSet = new Set(options.skipGateways || []);
-  const startOffset = nextKeylessRoundRobinOffset(pool.length);
 
-  // Sắp xếp lại vòng xoay bắt đầu từ con trỏ roundRobinIndex hiện tại
-  const rotatedPool: KeylessGatewaySlot[] = [];
-  for (let i = 0; i < pool.length; i++) {
-    rotatedPool.push(pool[(startOffset + i) % pool.length]);
+  const tier1Pool = pool.filter((s) => s.tier === 1 && !skipSet.has(s.id));
+  const tier2Pool = pool.filter((s) => s.tier === 2 && !skipSet.has(s.id));
+
+  const startOffset = nextKeylessRoundRobinOffset(tier1Pool.length || 1);
+  const rotatedTier1: KeylessGatewaySlot[] = [];
+  for (let i = 0; i < tier1Pool.length; i++) {
+    rotatedTier1.push(tier1Pool[(startOffset + i) % tier1Pool.length]);
   }
 
+  const orderedPool = [...rotatedTier1, ...tier2Pool];
   const now = Date.now();
-  const healthySlots = rotatedPool.filter(
-    (slot) => !skipSet.has(slot.id) && !isProviderCoolingDown(slot.id, now),
-  );
-  const cooledSlots = rotatedPool.filter(
-    (slot) => !skipSet.has(slot.id) && isProviderCoolingDown(slot.id, now),
-  );
+  const healthySlots = orderedPool.filter((slot) => !isProviderCoolingDown(slot.id, now));
+  const cooledSlots = orderedPool.filter((slot) => isProviderCoolingDown(slot.id, now));
 
   const errors: string[] = [];
   let minRateLimitWaitSec: number | null = null;
 
   const trySlot = async (slot: KeylessGatewaySlot): Promise<AiCompletionResult | null> => {
     try {
-      const result = await slot.invoke(options.messages, timeoutMs);
+      const result = await slot.invoke(options.messages, timeoutMs, temperature);
       markProviderSuccess(slot.id, slot.softPostUseCooldownMs ?? 0);
-      console.log(`[AI-Router] Thành công qua cổng không cần API Key "${slot.id}".`);
+      console.log(`[AI-Router] Thành công qua cổng không cần API Key "${slot.id}" (Tier ${slot.tier}).`);
       return result;
     } catch (err: unknown) {
       const status = (err as { status?: number })?.status;
@@ -1279,15 +1298,15 @@ export async function callFreeAiChatCompletion(options: AiCompletionOptions): Pr
     }
   };
 
-  // Lượt 1: Chạy qua toàn bộ các cổng đang khỏe mạnh theo vòng xoay Round-Robin
+  // Lượt 1: Chạy qua toàn bộ cổng khỏe (ưu tiên Tier 1 xoay vòng trước, sau đó mới đến Tier 2)
   for (const slot of healthySlots) {
     const res = await trySlot(slot);
     if (res) return res;
   }
 
-  // Lượt 2 (Anti-Deadlock Full-Cycle Retry):
-  // Nếu tất cả cổng khỏe đều thất bại hoặc toàn bộ pool đang cooldown -> reset theo thứ tự cũ nhất + chờ 500ms rồi thử lại 1 lượt
+  // Lượt 2 (Anti-Deadlock Full-Cycle Retry): ưu tiên Tier 1 trước rồi theo thời điểm lỗi cũ nhất
   const recoveryCandidates = [...cooledSlots].sort((a, b) => {
+    if (a.tier !== b.tier) return a.tier - b.tier;
     const aTime = getProviderHealthMap().get(a.id)?.lastFailedAtMs ?? 0;
     const bTime = getProviderHealthMap().get(b.id)?.lastFailedAtMs ?? 0;
     return aTime - bTime;
@@ -1936,8 +1955,14 @@ export async function callAiChatCompletion(options: AiCompletionOptions): Promis
         { role: 'user', content: continuationPrompt },
       ];
 
+      const skipShortGateways =
+        modelUsed === 'keyless/ch-at-openai' || modelUsed === 'keyless/ch-at-get'
+          ? Array.from(new Set([...(cleanOptions.skipGateways || []), 'keyless/ch-at-openai', 'keyless/ch-at-get']))
+          : cleanOptions.skipGateways;
+
       const contResult = await executeSingleTurn({
         ...cleanOptions,
+        skipGateways: skipShortGateways,
         messages: sanitizeChatHistory(continuationMessages),
         max_tokens: cleanOptions.max_tokens ?? 4096,
       });
