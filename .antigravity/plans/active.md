@@ -1183,3 +1183,21 @@
     + Chạy `npx tsc --noEmit` (0 lỗi) và `npm run build` (32/32 static + toàn bộ dynamic routes, 0 lỗi).
   - [x] **Mục tiêu 5 (Rà soát Git an toàn, Commit, cập nhật hash & `git push`)**:
     + Rà soát `git status`/`git diff` an toàn (không chứa `.env.local` hay file rác), commit mã nguồn (`610cdc1`), cập nhật commit hash vào `active.md` và `git push origin main` thành công.
+
+- [x] **Phase 102 (Commit 55c8ed7)**: Xây dựng tính năng "Lớp học trực tuyến" (Zoom / Video Call WebRTC, Camera, Mic, Trình chiếu màn hình, Chat lớp thời gian thực) & Lưu lịch sử điểm danh phía Giảng viên:
+  - [x] **Mục tiêu 1 (Khảo sát CSDL, ORM, RBAC, Sidebar & Lập kế hoạch)**:
+    + Đã khảo sát 29 bảng SQL Server (`sql/001_init_sqlserver2019.sql`), TypeORM entities (`lib/db/entities/index.ts`), `lib/auth-cache.ts`, `proxy.ts`, `TeacherShell`, `StudentShell` và Dashboard 2 phân hệ.
+  - [x] **Mục tiêu 2 (Thiết kế 4 bảng SQL Server `AutoBankELearning` + TypeORM Entities + Migration an toàn)**:
+    + Đã tạo migration idempotent `sql/002_live_classes.sql`, đồng bộ vào `sql/001_init_sqlserver2019.sql`, đăng ký 4 `EntitySchema` (`live_classes`, `live_class_participants`, `live_class_messages`, `live_class_signals`) vào `lib/db/entities/index.ts` và helper tự khởi tạo bảng an toàn `ensureLiveClassTables()` tại `lib/live-classes/server.ts` (`TABLES_COUNT: 33`, `SMOKE_TEST_PASSED`).
+  - [x] **Mục tiêu 3 (Hệ thống API Backend RBAC chặt chẽ, Signaling WebRTC & Chat phòng học)**:
+    + Hoàn thiện 8 route API: `app/api/live-classes/route.ts`, `[sessionId]/route.ts`, `[sessionId]/end/route.ts`, `[sessionId]/history/route.ts`, `[sessionId]/join/route.ts`, `[sessionId]/leave/route.ts`, `[sessionId]/signal/route.ts`, `[sessionId]/messages/route.ts`.
+    + Phân quyền cứng phía Server: chỉ `teacher` được mở lớp (`POST` trả `403` cho sinh viên), chỉ chủ phòng được kết thúc lớp và xem lịch sử điểm danh; sinh viên chỉ thấy các lớp `status = 'live'` đúng phạm vi ghi danh. Xử lý nguyên tử chốt điểm danh chống race condition khi kết thúc buổi học.
+  - [x] **Mục tiêu 4 (Giao diện Giảng viên `/teacher/live-classes`, Sinh viên `/student/live-classes` & Phòng học Zoom WebRTC `/live/[sessionId]`)**:
+    + Cập nhật `TeacherShell`, `StudentShell`, Dashboard 2 phân hệ và `proxy.ts` (`/live/:path*`).
+    + Phía Giảng viên: 2 tab rõ ràng (Tab 1: Mở lớp mới & phòng đang mở; Tab 2: Lịch sử lớp học trực tuyến & Điểm danh kèm Modal chi tiết danh sách người tham gia + Xuất Excel `.csv` UTF-8 BOM).
+    + Phía Sinh viên: Chỉ hiển thị các lớp đang mở (auto-refresh 6s), tuyệt đối không có nút mở lớp hay lịch sử quản trị.
+    + Phòng học `/live/[sessionId]`: WebRTC đa người dùng (STUN Google), Responsive Video Grid + Screen Share Spotlight Fullscreen, bật/tắt Mic/Cam/Trình chiếu (fallback an toàn khi thiếu webcam/mic, dừng sạch `track.stop()` khi thoát), Chat thời gian thực + badge tin chưa đọc, Danh sách người trong phòng, đồng bộ tự động ngắt phía Sinh viên khi Giảng viên kết thúc lớp.
+  - [x] **Mục tiêu 5 (Kiểm thử thực nghiệm 2 tài khoản, Responsive Desktop/Mobile, Light/Dark Mode & Build Production)**:
+    + Kiểm thử thực nghiệm 2 trình duyệt Chrome thật song song (`teacher@lhu.edu.vn` + `student@lhu.edu.vn` / `SV000001`): RBAC `403` PASS, Mở lớp -> Tự hiển thị -> Tham gia -> Cam/Mic/Trình chiếu -> Chat 2 chiều -> Kết thúc -> Sinh viên tự thoát -> Lịch sử điểm danh & xuất CSV PASS; kiểm toán trực tiếp 4 bảng SQL Server PASS (`status = ended`, `is_online = 0`, `left_at = OK`, `remaining_signals = 0`); 0px tràn ngang tại `1280x800`, `1440x900`, `375x812`; Light/Dark Mode PASS; 0 Console/Hydration Error, 0 Exception, 0 HTTP >= 400; `npx tsc --noEmit` & `npm run build` 0 lỗi.
+  - [x] **Mục tiêu 6 (Rà soát Git an toàn & Local Commit — KHÔNG `git push`)**:
+    + Đã tạo local commit `55c8ed7` sạch đẹp (không `git push`) và ghi nhận commit hash cạnh tiêu đề Phase 102.
