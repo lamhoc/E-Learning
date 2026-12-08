@@ -31,6 +31,7 @@ export interface UserEntity {
 export interface ProfileEntity {
   id: string;
   full_name: string;
+  phone: string | null;
   student_code: string | null;
   created_at: string;
   updated_at: string;
@@ -351,6 +352,7 @@ export const ProfileSchema = new EntitySchema<ProfileEntity>({
   columns: {
     id: { type: 'uniqueidentifier', primary: true, transformer: uuidTransformer },
     full_name: { type: 'nvarchar', length: 255 },
+    phone: { type: 'nvarchar', length: 20, nullable: true },
     student_code: { type: 'nvarchar', length: 32, nullable: true },
     created_at: { type: 'datetimeoffset', createDate: true, transformer: isoDateTransformer },
     updated_at: { type: 'datetimeoffset', updateDate: true, transformer: isoDateTransformer },

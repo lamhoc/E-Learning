@@ -9,6 +9,7 @@ export type StudentAccount = {
   id: string;
   fullName: string;
   studentCode: string | null;
+  phone: string | null;
   email: string;
   createdAt: string;
   isBlocked: boolean;
@@ -50,6 +51,7 @@ export async function getAdminStudentsList(): Promise<StudentAccount[]> {
         id: profile.id,
         fullName: sanitizeVietnameseText(profile.full_name || 'Sinh viên'),
         studentCode: profile.student_code ?? null,
+        phone: profile.phone ?? null,
         email: authUser?.email ?? 'Chưa xác thực email',
         createdAt: profile.created_at || authUser?.created_at || new Date().toISOString(),
         isBlocked,

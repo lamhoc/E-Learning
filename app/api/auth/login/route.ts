@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getDataSource } from '@/lib/db/data-source';
-import { UserRoleSchema, UserSchema } from '@/lib/db/entities';
+import { ProfileSchema, UserRoleSchema, UserSchema } from '@/lib/db/entities';
 import { verifyPassword } from '@/lib/auth/password';
 import { buildSessionCookieOptions, signSessionToken } from '@/lib/auth/session';
 
@@ -50,13 +50,21 @@ export async function POST(request: Request) {
       );
     }
 
-    const roleRecord = await roleRepo.findOne({ where: { user_id: user.id } });
+    const [roleRecord, profileRecord] = await Promise.all([
+      roleRepo.findOne({ where: { user_id: user.id } }),
+      ds.getRepository(ProfileSchema).findOne({
+        select: { id: true, full_name: true },
+        where: { id: user.id },
+      }),
+    ]);
     const role = roleRecord?.role ?? 'student';
+    const fullName = profileRecord?.full_name?.trim() || undefined;
 
     const token = await signSessionToken({
       sub: user.id,
       email: user.email,
       role,
+      fullName,
     });
 
     const response = NextResponse.json({

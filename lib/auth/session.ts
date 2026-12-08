@@ -7,6 +7,7 @@ export type SessionPayload = {
   sub: string; // user_id
   email: string;
   role: 'admin' | 'teacher' | 'student';
+  fullName?: string;
 };
 
 function getJwtSecretBytes(): Uint8Array {
@@ -17,10 +18,15 @@ function getJwtSecretBytes(): Uint8Array {
 }
 
 export async function signSessionToken(payload: SessionPayload): Promise<string> {
-  return new SignJWT({
+  const claims: Record<string, unknown> = {
     email: payload.email,
     role: payload.role,
-  })
+  };
+  if (payload.fullName && payload.fullName.trim()) {
+    claims.fullName = payload.fullName.trim();
+  }
+
+  return new SignJWT(claims)
     .setProtectedHeader({ alg: 'HS256' })
     .setSubject(payload.sub)
     .setIssuedAt()
@@ -37,10 +43,11 @@ export async function verifySessionToken(token: string | undefined | null): Prom
     const sub = typeof payload.sub === 'string' ? payload.sub.toLowerCase() : '';
     const email = typeof payload.email === 'string' ? payload.email.toLowerCase() : '';
     const role = payload.role;
+    const fullName = typeof payload.fullName === 'string' && payload.fullName.trim() ? payload.fullName.trim() : undefined;
     if (!sub || !email || (role !== 'admin' && role !== 'teacher' && role !== 'student')) {
       return null;
     }
-    return { sub, email, role };
+    return fullName ? { sub, email, role, fullName } : { sub, email, role };
   } catch {
     return null;
   }

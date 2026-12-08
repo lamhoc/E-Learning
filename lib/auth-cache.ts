@@ -137,6 +137,7 @@ export const getCurrentProfile = cache(async () => {
   return {
     user,
     fullName: sanitizeVietnameseText(profile?.full_name || user.email || ''),
+    phone: profile?.phone ?? null,
     studentCode: profile?.student_code ?? null,
   };
 });

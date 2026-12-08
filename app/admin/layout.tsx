@@ -19,8 +19,16 @@ export default async function AdminLayout({ children }: { children: ReactNode })
     redirect('/subjects');
   }
 
+  const adminName =
+    user.user_metadata?.full_name ||
+    user.email?.split('@')[0] ||
+    'Quản trị viên';
+
   return (
-    <AdminShell adminEmail={user.email || 'admin@lhu.edu.vn'}>
+    <AdminShell
+      adminName={adminName}
+      adminEmail={user.email || 'admin@lhu.edu.vn'}
+    >
       {children}
     </AdminShell>
   );

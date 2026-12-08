@@ -21,11 +21,13 @@ import {
   PanelLeftOpen,
   PenTool,
   Sparkles,
+  UserCircle,
   Video,
   X,
 } from 'lucide-react';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { BrandLogo } from '@/components/ui/brand-logo';
+import { getNameInitials } from '@/lib/profile/validation';
 import { sanitizeVietnameseText, cn } from '@/lib/utils';
 
 export type TeacherShellRoute =
@@ -39,7 +41,8 @@ export type TeacherShellRoute =
   | 'ai-generator'
   | 'exams'
   | 'grading'
-  | 'ai-tutor';
+  | 'ai-tutor'
+  | 'profile';
 
 type TeacherShellProps = {
   children: ReactNode;
@@ -52,6 +55,22 @@ export function TeacherShell({ children, teacherName = 'Giảng viên' }: Teache
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [isHydrated, setIsHydrated] = useState(false);
+  const [displayName, setDisplayName] = useState(teacherName);
+
+  useEffect(() => {
+    setDisplayName(teacherName);
+  }, [teacherName]);
+
+  useEffect(() => {
+    const handleProfileUpdated = (e: Event) => {
+      const customEvent = e as CustomEvent<{ fullName?: string }>;
+      if (customEvent.detail?.fullName) {
+        setDisplayName(customEvent.detail.fullName);
+      }
+    };
+    window.addEventListener('profile-updated', handleProfileUpdated);
+    return () => window.removeEventListener('profile-updated', handleProfileUpdated);
+  }, []);
 
   // Đọc trạng thái thu gọn từ localStorage khi mount
   useEffect(() => {
@@ -105,13 +124,8 @@ export function TeacherShell({ children, teacherName = 'Giảng viên' }: Teache
     });
   };
 
-  const cleanTeacherName = sanitizeVietnameseText(teacherName) || 'Giảng viên';
-  const initials = cleanTeacherName
-    .split(/[\s@.]+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0]?.toLocaleUpperCase())
-    .join('');
+  const cleanTeacherName = sanitizeVietnameseText(displayName) || 'Giảng viên';
+  const initials = getNameInitials(cleanTeacherName, 'GV');
 
   const handleSignOut = async () => {
     if (isLoggingOut) return;
@@ -199,6 +213,12 @@ export function TeacherShell({ children, teacherName = 'Giảng viên' }: Teache
       href: '/teacher/ai-tutor',
       icon: Bot,
       active: isRouteActive('/teacher/ai-tutor'),
+    },
+    {
+      label: 'Hồ sơ cá nhân',
+      href: '/teacher/profile',
+      icon: UserCircle,
+      active: isRouteActive('/teacher/profile'),
     },
   ];
 
@@ -288,15 +308,22 @@ export function TeacherShell({ children, teacherName = 'Giảng viên' }: Teache
         <div className="p-3 border-t border-white/10 bg-black/10 shrink-0">
           {!isCollapsed ? (
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="size-9 rounded-full bg-blue-600 font-bold text-xs text-white grid place-items-center shrink-0 border border-blue-400/30">
+              <Link
+                href="/teacher/profile"
+                title="Hồ sơ & Đổi mật khẩu"
+                className={cn(
+                  'group flex items-center gap-2.5 min-w-0 flex-1 rounded-xl p-1 -m-1 transition hover:bg-white/10',
+                  isRouteActive('/teacher/profile') && 'bg-white/10 ring-1 ring-blue-400/40'
+                )}
+              >
+                <div className="size-9 rounded-full bg-blue-600 font-bold text-xs text-white grid place-items-center shrink-0 border border-blue-400/30 group-hover:ring-2 group-hover:ring-white/30 transition">
                   {initials || 'GV'}
                 </div>
                 <div className="min-w-0">
                   <p className="text-xs font-semibold text-white truncate">{cleanTeacherName}</p>
                   <p className="text-[11px] text-blue-200/80 truncate">Giảng viên LHU</p>
                 </div>
-              </div>
+              </Link>
               <div className="flex items-center gap-1 shrink-0">
                 <ThemeToggle className="size-8 rounded-lg !bg-white/10 !border-white/15 !text-white hover:!bg-white/20" />
                 <button
@@ -316,12 +343,17 @@ export function TeacherShell({ children, teacherName = 'Giảng viên' }: Teache
             </div>
           ) : (
             <div className="flex flex-col items-center gap-2">
-              <div
-                title={cleanTeacherName}
-                className="size-8 rounded-full bg-blue-600 font-bold text-xs text-white grid place-items-center shrink-0 border border-blue-400/30"
+              <Link
+                href="/teacher/profile"
+                title={`${cleanTeacherName} · Hồ sơ & Đổi mật khẩu`}
+                aria-label="Hồ sơ & Đổi mật khẩu"
+                className={cn(
+                  'size-8 rounded-full bg-blue-600 font-bold text-xs text-white grid place-items-center shrink-0 border border-blue-400/30 transition hover:ring-2 hover:ring-white/40',
+                  isRouteActive('/teacher/profile') && 'ring-2 ring-blue-300'
+                )}
               >
                 {initials || 'GV'}
-              </div>
+              </Link>
               <ThemeToggle className="size-8 rounded-lg !bg-white/10 !border-white/15 !text-white hover:!bg-white/20" />
               <button
                 type="button"
@@ -368,9 +400,14 @@ export function TeacherShell({ children, teacherName = 'Giảng viên' }: Teache
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <ThemeToggle />
-            <div className="size-8 rounded-full bg-blue-600 font-bold text-xs text-white grid place-items-center shrink-0">
+            <Link
+              href="/teacher/profile"
+              title="Hồ sơ & Đổi mật khẩu"
+              aria-label={`Hồ sơ cá nhân ${cleanTeacherName}`}
+              className="size-8 rounded-full bg-blue-600 font-bold text-xs text-white grid place-items-center shrink-0 hover:bg-blue-700 hover:ring-2 hover:ring-blue-400/50 transition"
+            >
               {initials || 'GV'}
-            </div>
+            </Link>
           </div>
         </header>
 
@@ -452,9 +489,14 @@ export function TeacherShell({ children, teacherName = 'Giảng viên' }: Teache
             })}
           </nav>
 
-          {/* Footer Mobile Drawer: Nút Đăng xuất ghim ở đáy */}
+          {/* Footer Mobile Drawer: Hồ sơ + Nút Đăng xuất ghim ở đáy */}
           <div className="p-4 border-t border-white/10 bg-black/15 shrink-0">
-            <div className="flex items-center gap-3 mb-3">
+            <Link
+              href="/teacher/profile"
+              onClick={() => setIsMobileOpen(false)}
+              title="Hồ sơ & Đổi mật khẩu"
+              className="flex items-center gap-3 mb-3 p-1.5 -m-1.5 rounded-xl hover:bg-white/10 transition"
+            >
               <div className="size-10 rounded-full bg-blue-600 font-bold text-sm text-white grid place-items-center shrink-0 border border-blue-400/30">
                 {initials || 'GV'}
               </div>
@@ -462,7 +504,7 @@ export function TeacherShell({ children, teacherName = 'Giảng viên' }: Teache
                 <p className="text-sm font-semibold text-white truncate">{cleanTeacherName}</p>
                 <p className="text-xs text-blue-200/80 truncate">Giảng viên LHU</p>
               </div>
-            </div>
+            </Link>
 
             <button
               type="button"

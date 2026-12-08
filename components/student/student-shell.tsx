@@ -18,11 +18,13 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Sparkles,
+  UserCircle,
   Video,
   X,
 } from 'lucide-react';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { BrandLogo } from '@/components/ui/brand-logo';
+import { getNameInitials } from '@/lib/profile/validation';
 import { sanitizeVietnameseText, cn } from '@/lib/utils';
 
 type StudentShellProps = {
@@ -36,6 +38,22 @@ export function StudentShell({ children, studentName = 'Sinh viên' }: StudentSh
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [isExamFullscreen, setIsExamFullscreen] = useState(false);
+  const [displayName, setDisplayName] = useState(studentName);
+
+  useEffect(() => {
+    setDisplayName(studentName);
+  }, [studentName]);
+
+  useEffect(() => {
+    const handleProfileUpdated = (e: Event) => {
+      const customEvent = e as CustomEvent<{ fullName?: string }>;
+      if (customEvent.detail?.fullName) {
+        setDisplayName(customEvent.detail.fullName);
+      }
+    };
+    window.addEventListener('profile-updated', handleProfileUpdated);
+    return () => window.removeEventListener('profile-updated', handleProfileUpdated);
+  }, []);
 
   // Lắng nghe sự kiện phòng thi kích hoạt / kết thúc chế độ toàn màn hình để ẩn hoàn toàn menu
   useEffect(() => {
@@ -108,13 +126,8 @@ export function StudentShell({ children, studentName = 'Sinh viên' }: StudentSh
     });
   };
 
-  const cleanStudentName = sanitizeVietnameseText(studentName) || 'Sinh viên';
-  const initials = cleanStudentName
-    .split(/[\s@.]+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0]?.toLocaleUpperCase())
-    .join('');
+  const cleanStudentName = sanitizeVietnameseText(displayName) || 'Sinh viên';
+  const initials = getNameInitials(cleanStudentName, 'SV');
 
   const handleSignOut = async () => {
     if (isLoggingOut) return;
@@ -184,6 +197,12 @@ export function StudentShell({ children, studentName = 'Sinh viên' }: StudentSh
       href: '/student/ai-tutor',
       icon: Bot,
       active: isRouteActive('/student/ai-tutor'),
+    },
+    {
+      label: 'Hồ sơ cá nhân',
+      href: '/student/profile',
+      icon: UserCircle,
+      active: isRouteActive('/student/profile'),
     },
   ];
 
@@ -274,15 +293,22 @@ export function StudentShell({ children, studentName = 'Sinh viên' }: StudentSh
         <div className="p-3 border-t border-white/10 bg-black/10 shrink-0">
           {!isCollapsed ? (
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="size-9 rounded-full bg-blue-600 font-bold text-xs text-white grid place-items-center shrink-0 border border-blue-400/30">
+              <Link
+                href="/student/profile"
+                title="Hồ sơ & Đổi mật khẩu"
+                className={cn(
+                  'group flex items-center gap-2.5 min-w-0 flex-1 rounded-xl p-1 -m-1 transition hover:bg-white/10',
+                  isRouteActive('/student/profile') && 'bg-white/10 ring-1 ring-blue-400/40'
+                )}
+              >
+                <div className="size-9 rounded-full bg-blue-600 font-bold text-xs text-white grid place-items-center shrink-0 border border-blue-400/30 group-hover:ring-2 group-hover:ring-white/30 transition">
                   {initials || 'SV'}
                 </div>
                 <div className="min-w-0">
                   <p className="text-xs font-semibold text-white truncate">{cleanStudentName}</p>
                   <p className="text-[11px] text-blue-200/80 truncate">Sinh viên LHU</p>
                 </div>
-              </div>
+              </Link>
               <div className="flex items-center gap-1 shrink-0">
                 <ThemeToggle className="size-8 rounded-lg !bg-white/10 !border-white/15 !text-white hover:!bg-white/20" />
                 <button
@@ -302,12 +328,17 @@ export function StudentShell({ children, studentName = 'Sinh viên' }: StudentSh
             </div>
           ) : (
             <div className="flex flex-col items-center gap-2">
-              <div
-                title={cleanStudentName}
-                className="size-8 rounded-full bg-blue-600 font-bold text-xs text-white grid place-items-center shrink-0 border border-blue-400/30"
+              <Link
+                href="/student/profile"
+                title={`${cleanStudentName} · Hồ sơ & Đổi mật khẩu`}
+                aria-label="Hồ sơ & Đổi mật khẩu"
+                className={cn(
+                  'size-8 rounded-full bg-blue-600 font-bold text-xs text-white grid place-items-center shrink-0 border border-blue-400/30 transition hover:ring-2 hover:ring-white/40',
+                  isRouteActive('/student/profile') && 'ring-2 ring-blue-300'
+                )}
               >
                 {initials || 'SV'}
-              </div>
+              </Link>
               <ThemeToggle className="size-8 rounded-lg !bg-white/10 !border-white/15 !text-white hover:!bg-white/20" />
               <button
                 type="button"
@@ -360,9 +391,14 @@ export function StudentShell({ children, studentName = 'Sinh viên' }: StudentSh
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <ThemeToggle />
-            <div className="size-8 rounded-full bg-blue-600 font-bold text-xs text-white grid place-items-center shrink-0">
+            <Link
+              href="/student/profile"
+              title="Hồ sơ & Đổi mật khẩu"
+              aria-label={`Hồ sơ cá nhân ${cleanStudentName}`}
+              className="size-8 rounded-full bg-blue-600 font-bold text-xs text-white grid place-items-center shrink-0 hover:bg-blue-700 hover:ring-2 hover:ring-blue-400/50 transition"
+            >
               {initials || 'SV'}
-            </div>
+            </Link>
           </div>
         </header>
 
@@ -445,9 +481,14 @@ export function StudentShell({ children, studentName = 'Sinh viên' }: StudentSh
             })}
           </nav>
 
-          {/* Footer Mobile Drawer: Nút Đăng xuất ghim ở đáy */}
+          {/* Footer Mobile Drawer: Hồ sơ + Nút Đăng xuất ghim ở đáy */}
           <div className="p-4 border-t border-white/10 bg-black/15 shrink-0">
-            <div className="flex items-center gap-3 mb-3">
+            <Link
+              href="/student/profile"
+              onClick={() => setIsMobileOpen(false)}
+              title="Hồ sơ & Đổi mật khẩu"
+              className="flex items-center gap-3 mb-3 p-1.5 -m-1.5 rounded-xl hover:bg-white/10 transition"
+            >
               <div className="size-10 rounded-full bg-blue-600 font-bold text-sm text-white grid place-items-center shrink-0 border border-blue-400/30">
                 {initials || 'SV'}
               </div>
@@ -455,7 +496,7 @@ export function StudentShell({ children, studentName = 'Sinh viên' }: StudentSh
                 <p className="text-sm font-semibold text-white truncate">{cleanStudentName}</p>
                 <p className="text-xs text-blue-200/80 truncate">Sinh viên LHU</p>
               </div>
-            </div>
+            </Link>
 
             <button
               type="button"

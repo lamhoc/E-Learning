@@ -23,6 +23,7 @@ export async function proxy(request: NextRequest) {
 export const config = {
   matcher: [
     '/login',
+    '/profile',
     '/subjects/:path*',
     '/teacher/:path*',
     '/student/:path*',

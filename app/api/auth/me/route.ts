@@ -22,6 +22,7 @@ export async function GET() {
       email: user.email,
       role,
       fullName: sanitizeVietnameseText(profile?.full_name) || user.email || null,
+      phone: profile?.phone ?? null,
       studentCode: profile?.student_code ?? null,
     },
   });

@@ -9,6 +9,7 @@ import {
   Loader2,
   Lock,
   Mail,
+  Phone,
   Search,
   ShieldAlert,
   Unlock,
@@ -70,6 +71,7 @@ export function StudentTableClient({
       !term ||
       student.fullName.toLowerCase().includes(term) ||
       student.email.toLowerCase().includes(term) ||
+      (student.phone && student.phone.toLowerCase().includes(term)) ||
       (student.studentCode &&
         student.studentCode.toLowerCase().includes(term));
 
@@ -325,12 +327,20 @@ export function StudentTableClient({
                           </div>
                         </TableCell>
 
-                        {/* Cột 2: Email */}
+                        {/* Cột 2: Email & SĐT */}
                         <TableCell className="text-slate-700 dark:text-slate-300">
-                          <span className="inline-flex items-center gap-1.5 font-mono text-[11px]">
-                            <Mail className="size-3.5 text-slate-400 dark:text-slate-500" />
-                            {student.email}
-                          </span>
+                          <div className="space-y-0.5">
+                            <span className="inline-flex items-center gap-1.5 font-mono text-[11px]">
+                              <Mail className="size-3.5 text-slate-400 dark:text-slate-500" />
+                              {student.email}
+                            </span>
+                            {student.phone && (
+                              <p className="flex items-center gap-1.5 font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                                <Phone className="size-3 text-slate-400 dark:text-slate-500" />
+                                {student.phone}
+                              </p>
+                            )}
+                          </div>
                         </TableCell>
 
                         {/* Cột 3: Ngày tạo */}

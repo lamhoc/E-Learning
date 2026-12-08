@@ -13,6 +13,7 @@ import { sanitizeVietnameseText } from '@/lib/utils';
 export type TeacherAccount = {
   id: string;
   fullName: string;
+  phone: string | null;
   email: string;
   createdAt: string;
   isBlocked: boolean;
@@ -83,6 +84,7 @@ export async function getAdminTeachersList(): Promise<TeacherAccount[]> {
       return {
         id,
         fullName: sanitizeVietnameseText(profile?.full_name || fallbackNameFromEmail || 'Giảng viên'),
+        phone: profile?.phone ?? null,
         email: resolvedEmail,
         createdAt,
         isBlocked,

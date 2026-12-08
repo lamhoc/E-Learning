@@ -607,12 +607,14 @@ export default async function StudentDashboardPage() {
               >
                 <CheckCircle2 data-icon="inline-start" /> Sinh viên
               </Badge>
-              <span
-                className="grid size-9 place-items-center rounded-full bg-primary/15 text-xs font-bold text-primary ring-1 ring-primary/30"
-                aria-label={`Tài khoản ${fullName}`}
+              <Link
+                href="/student/profile"
+                title="Hồ sơ & Đổi mật khẩu"
+                className="grid size-9 place-items-center rounded-full bg-primary/15 text-xs font-bold text-primary ring-1 ring-primary/30 transition hover:bg-primary hover:text-white"
+                aria-label={`Hồ sơ tài khoản ${fullName}`}
               >
                 {initials || 'SV'}
-              </span>
+              </Link>
             </div>
           </div>
         </header>

@@ -12,6 +12,7 @@ import {
   Lock,
   Mail,
   MailPlus,
+  Phone,
   Search,
   ShieldAlert,
   Unlock,
@@ -107,6 +108,7 @@ export function TeacherAccessClient({
       !term ||
       normalizedEmail.includes(term) ||
       normalizedName.includes(term) ||
+      (teacher.phone && teacher.phone.toLowerCase().includes(term)) ||
       teacherSubjects.some(
         (s) =>
           s.subjectName.toLowerCase().replace(/\s+/g, ' ').includes(term) ||
@@ -384,10 +386,18 @@ export function TeacherAccessClient({
                             </TableCell>
 
                             <TableCell className="text-slate-700 dark:text-slate-200">
-                              <span className="inline-flex items-center gap-1.5 font-mono text-[11px] break-all">
-                                <Mail className="size-3.5 shrink-0 text-slate-400 dark:text-slate-400" />
-                                <span>{teacher.email}</span>
-                              </span>
+                              <div className="space-y-0.5">
+                                <span className="inline-flex items-center gap-1.5 font-mono text-[11px] break-all">
+                                  <Mail className="size-3.5 shrink-0 text-slate-400 dark:text-slate-400" />
+                                  <span>{teacher.email}</span>
+                                </span>
+                                {teacher.phone && (
+                                  <p className="flex items-center gap-1.5 font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                                    <Phone className="size-3 shrink-0 text-slate-400 dark:text-slate-500" />
+                                    <span>{teacher.phone}</span>
+                                  </p>
+                                )}
+                              </div>
                             </TableCell>
 
                             <TableCell>

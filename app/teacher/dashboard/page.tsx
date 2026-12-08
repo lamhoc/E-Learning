@@ -689,12 +689,14 @@ export default async function TeacherDashboardPage() {
               >
                 <CheckCircle2 data-icon="inline-start" /> Giảng viên
               </Badge>
-              <span
-                className="grid size-9 place-items-center rounded-full bg-primary/15 text-xs font-bold text-primary ring-1 ring-primary/30"
-                aria-label={`Tài khoản ${fullName}`}
+              <Link
+                href="/teacher/profile"
+                title="Hồ sơ & Đổi mật khẩu"
+                className="grid size-9 place-items-center rounded-full bg-primary/15 text-xs font-bold text-primary ring-1 ring-primary/30 transition hover:bg-primary hover:text-white"
+                aria-label={`Hồ sơ tài khoản ${fullName}`}
               >
                 {initials || 'GV'}
-              </span>
+              </Link>
             </div>
           </div>
         </header>

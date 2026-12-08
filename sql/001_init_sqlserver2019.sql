@@ -31,11 +31,18 @@ BEGIN
   CREATE TABLE dbo.profiles (
     id UNIQUEIDENTIFIER NOT NULL CONSTRAINT PK_profiles PRIMARY KEY,
     full_name NVARCHAR(255) NOT NULL,
+    phone NVARCHAR(20) NULL,
     student_code NVARCHAR(32) NULL,
     created_at DATETIMEOFFSET NOT NULL CONSTRAINT DF_profiles_created_at DEFAULT SYSDATETIMEOFFSET(),
     updated_at DATETIMEOFFSET NOT NULL CONSTRAINT DF_profiles_updated_at DEFAULT SYSDATETIMEOFFSET(),
     CONSTRAINT FK_profiles_users FOREIGN KEY (id) REFERENCES dbo.users(id) ON DELETE CASCADE
   );
+END;
+GO
+
+IF OBJECT_ID('dbo.profiles', 'U') IS NOT NULL AND COL_LENGTH('dbo.profiles', 'phone') IS NULL
+BEGIN
+  ALTER TABLE dbo.profiles ADD phone NVARCHAR(20) NULL;
 END;
 GO
 

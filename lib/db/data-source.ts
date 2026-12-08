@@ -68,7 +68,18 @@ export async function getDataSource(): Promise<DataSource> {
 
     globalThis.__autobankTypeOrmInitPromise = ds
       .initialize()
-      .then((initialized) => {
+      .then(async (initialized) => {
+        // Đảm bảo cột dbo.profiles.phone luôn tồn tại (migration idempotent, không sửa/xóa dữ liệu cũ)
+        try {
+          await initialized.query(`
+            IF OBJECT_ID('dbo.profiles', 'U') IS NOT NULL AND COL_LENGTH('dbo.profiles', 'phone') IS NULL
+            BEGIN
+              ALTER TABLE dbo.profiles ADD phone NVARCHAR(20) NULL;
+            END
+          `);
+        } catch (migrationErr) {
+          console.error('[getDataSource] Profile phone column migration check failed:', migrationErr);
+        }
         return initialized;
       })
       .catch((err) => {
