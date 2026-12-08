@@ -1,28 +1,35 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import {
-  AlertCircle,
+  AlertTriangle,
+  Check,
   Clock3,
-  GraduationCap,
+  Copy,
+  LayoutGrid,
   LoaderCircle,
   LogOut,
-  Maximize2,
   MessageSquare,
   Mic,
   MicOff,
   MonitorOff,
   MonitorUp,
   PhoneOff,
+  Radio,
+  RefreshCw,
   Send,
+  Settings2,
+  ShieldAlert,
+  SquareSplitHorizontal,
   Users,
   Video,
   VideoOff,
+  Volume2,
   X,
 } from 'lucide-react';
-import { ThemeToggle } from '@/components/theme-toggle';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import {
   formatClockTimer,
   formatTimeOnlyVi,
@@ -34,167 +41,134 @@ import {
   type LiveClassSummary,
   type LiveParticipantMediaState,
 } from '@/lib/live-classes/types';
+import { RemoteAudioPlayer, VideoTile } from './media-player';
+
+type CurrentRoomUser = {
+  id: string;
+  fullName: string;
+  email: string;
+  studentCode: string | null;
+  role: LiveClassRole;
+};
 
 type LiveRoomClientProps = {
   initialSession: LiveClassSummary;
   initialMessages: LiveClassChatMessage[];
-  currentUser: {
-    id: string;
-    fullName: string;
-    email: string;
-    studentCode: string | null;
-    role: LiveClassRole;
-  };
+  currentUser: CurrentRoomUser;
 };
 
-const RTC_CONFIG: RTCConfiguration = {
-  iceServers: [
+type PeerEntry = {
+  pc: RTCPeerConnection;
+  ctrlChannel: RTCDataChannel | null;
+  polite: boolean;
+  makingOffer: boolean;
+  ignoreOffer: boolean;
+  isSettingRemoteAnswerPending: boolean;
+  remoteInstanceId?: string;
+  disconnectTimer: ReturnType<typeof setTimeout> | null;
+  iceRestartCount: number;
+};
+
+type RemoteMediaOverride = {
+  camOn: boolean;
+  micOn: boolean;
+  screenSharing: boolean;
+  seq: number;
+  instanceId?: string;
+  updatedAt: number;
+};
+
+type DeviceOption = {
+  deviceId: string;
+  label: string;
+};
+
+function buildRtcConfiguration(): RTCConfiguration {
+  const iceServers: RTCIceServer[] = [
     { urls: 'stun:stun.l.google.com:19302' },
     { urls: 'stun:stun1.l.google.com:19302' },
-  ],
-};
+    { urls: 'stun:stun2.l.google.com:19302' },
+    { urls: 'stun:stun3.l.google.com:19302' },
+  ];
 
-/**
- * Thẻ Video có gắn MediaStream an toàn (dùng ref để gán srcObject tránh re-render giật hình).
- */
-function MediaVideoElement({
-  stream,
-  muted = false,
-  mirrored = false,
-  objectContain = false,
-  className = '',
-}: {
-  stream: MediaStream | null;
-  muted?: boolean;
-  mirrored?: boolean;
-  objectContain?: boolean;
-  className?: string;
-}) {
-  const videoRef = useRef<HTMLVideoElement | null>(null);
-
-  useEffect(() => {
-    const el = videoRef.current;
-    if (!el) return;
-    if (el.srcObject !== stream) {
-      el.srcObject = stream;
+  const turnUrl = process.env.NEXT_PUBLIC_TURN_URL?.trim();
+  if (turnUrl) {
+    const urls = turnUrl
+      .split(',')
+      .map((u) => u.trim())
+      .filter(Boolean);
+    if (urls.length > 0) {
+      const turnServer: RTCIceServer = { urls };
+      const turnUser = process.env.NEXT_PUBLIC_TURN_USERNAME?.trim();
+      const turnCred = process.env.NEXT_PUBLIC_TURN_CREDENTIAL?.trim();
+      if (turnUser) turnServer.username = turnUser;
+      if (turnCred) turnServer.credential = turnCred;
+      iceServers.push(turnServer);
     }
-    if (stream) {
-      void el.play().catch(() => {});
-    }
-  }, [stream]);
+  }
 
-  return (
-    <video
-      ref={videoRef}
-      autoPlay
-      playsInline
-      muted={muted}
-      className={`${objectContain ? 'object-contain' : 'object-cover'} ${
-        mirrored ? '-scale-x-100' : ''
-      } ${className}`}
-    />
-  );
+  return {
+    iceServers,
+    iceCandidatePoolSize: 4,
+  };
 }
 
-/**
- * Thẻ người tham gia (Video hoặc Avatar chữ cái khi tắt Camera + Tên + Vai trò + trạng thái Mic).
- */
-function ParticipantTile({
-  name,
-  role,
-  studentCode,
-  isLocal,
-  stream,
-  mediaState,
-  compact = false,
-}: {
-  name: string;
-  role: LiveClassRole;
-  studentCode?: string | null;
-  isLocal: boolean;
-  stream: MediaStream | null;
-  mediaState: LiveParticipantMediaState;
-  compact?: boolean;
-}) {
-  const hasLiveVideoTrack = Boolean(
-    stream &&
-      stream.getVideoTracks().some((t) => t.readyState === 'live' && t.enabled),
-  );
-  const showVideo = hasLiveVideoTrack && (mediaState.camOn || mediaState.screenSharing);
+const RTC_CONFIG: RTCConfiguration = buildRtcConfiguration();
 
-  return (
-    <div
-      className={`relative overflow-hidden rounded-2xl border border-slate-300/70 dark:border-slate-700/80 bg-slate-900 text-white shadow-sm flex items-center justify-center min-w-0 ${
-        compact ? 'h-28 sm:h-32 w-44 sm:w-52 shrink-0' : 'w-full h-full min-h-[200px] sm:min-h-[240px]'
-      }`}
-    >
-      {/* Luôn mount audio cho remote peer kể cả khi tắt cam */}
-      {stream && (
-        <MediaVideoElement
-          stream={stream}
-          muted={isLocal}
-          mirrored={isLocal && !mediaState.screenSharing}
-          objectContain={mediaState.screenSharing}
-          className={`absolute inset-0 size-full ${showVideo ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}
-        />
-      )}
+function createClientInstanceId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `inst-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
 
-      {!showVideo && (
-        <div className="flex flex-col items-center justify-center gap-2 p-4 text-center select-none">
-          <div
-            className={`grid place-items-center rounded-full font-bold shadow-md ${
-              role === 'teacher'
-                ? 'bg-gradient-to-tr from-blue-600 to-indigo-500 text-white ring-2 ring-amber-400/70'
-                : 'bg-gradient-to-tr from-emerald-600 to-teal-500 text-white ring-2 ring-white/20'
-            } ${compact ? 'size-11 text-sm' : 'size-16 sm:size-20 text-xl sm:text-2xl'}`}
-          >
-            {getInitials(name)}
-          </div>
-          {!compact && (
-            <p className="text-xs text-slate-300 font-medium">Camera đang tắt</p>
-          )}
-        </div>
-      )}
+function classifyMediaErrorMessage(err: unknown, contextLabel: string): string {
+  const name = err instanceof Error ? err.name : '';
+  switch (name) {
+    case 'NotAllowedError':
+    case 'PermissionDeniedError':
+    case 'SecurityError':
+      return `Trình duyệt chưa được cấp quyền ${contextLabel}. Hãy bấm biểu tượng ổ khóa trên thanh địa chỉ để cho phép rồi thử lại.`;
+    case 'NotFoundError':
+    case 'DevicesNotFoundError':
+      return `Không tìm thấy thiết bị ${contextLabel} trên máy của bạn.`;
+    case 'NotReadableError':
+    case 'TrackStartError':
+    case 'AbortError':
+      return `${contextLabel} đang bị ứng dụng khác (Zoom, Google Meet, OBS...) chiếm quyền. Hãy đóng ứng dụng đó rồi bật lại.`;
+    case 'OverconstrainedError':
+    case 'ConstraintNotSatisfiedError':
+      return `Thiết bị ${contextLabel} đã chọn không hỗ trợ cấu hình này. Đang thử chuyển về thiết bị mặc định.`;
+    default:
+      return `Không thể khởi động ${contextLabel}. Vui lòng kiểm tra thiết bị và quyền trình duyệt.`;
+  }
+}
 
-      {/* Badge trên góc trái nếu đang trình chiếu */}
-      {mediaState.screenSharing && (
-        <span className="absolute top-2.5 left-2.5 inline-flex items-center gap-1 rounded-full bg-blue-600/95 px-2.5 py-0.5 text-[10px] font-bold text-white shadow-sm">
-          <MonitorUp className="size-3" />
-          <span>Đang trình chiếu</span>
-        </span>
-      )}
+function buildAudioConstraints(deviceId?: string): MediaTrackConstraints {
+  return {
+    ...(deviceId ? { deviceId: { exact: deviceId } } : {}),
+    echoCancellation: true,
+    noiseSuppression: true,
+    autoGainControl: true,
+  };
+}
 
-      {/* Thanh nhãn tên + vai trò + trạng thái mic phía dưới */}
-      <div className="absolute inset-x-2 bottom-2 flex items-center justify-between gap-2 rounded-xl bg-slate-950/75 backdrop-blur-xs px-2.5 py-1.5 text-xs">
-        <div className="flex items-center gap-1.5 min-w-0">
-          <span className="font-semibold text-white truncate">
-            {name}
-            {isLocal ? ' (Bạn)' : ''}
-          </span>
-          <span
-            className={`shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
-              role === 'teacher'
-                ? 'bg-amber-400 text-slate-950'
-                : 'bg-blue-500/30 text-blue-200 border border-blue-400/30'
-            }`}
-          >
-            {role === 'teacher' ? 'Giảng viên' : studentCode || 'Sinh viên'}
-          </span>
-        </div>
+function buildVideoConstraints(deviceId?: string): MediaTrackConstraints {
+  return {
+    ...(deviceId ? { deviceId: { exact: deviceId } } : { facingMode: 'user' }),
+    width: { ideal: 640, max: 1280 },
+    height: { ideal: 480, max: 720 },
+    frameRate: { ideal: 24, max: 30 },
+  };
+}
 
-        <span
-          className={`grid size-6 shrink-0 place-items-center rounded-full ${
-            mediaState.micOn
-              ? 'bg-emerald-500/25 text-emerald-300'
-              : 'bg-rose-600 text-white'
-          }`}
-          title={mediaState.micOn ? 'Micro đang bật' : 'Micro đang tắt'}
-        >
-          {mediaState.micOn ? <Mic className="size-3.5" /> : <MicOff className="size-3.5" />}
-        </span>
-      </div>
-    </div>
-  );
+function findTransceiverByKind(
+  pc: RTCPeerConnection,
+  kind: 'audio' | 'video',
+): RTCRtpTransceiver | undefined {
+  return pc
+    .getTransceivers()
+    .find((t) => t.receiver?.track?.kind === kind || t.sender?.track?.kind === kind);
 }
 
 export function LiveRoomClient({
@@ -202,85 +176,111 @@ export function LiveRoomClient({
   initialMessages,
   currentUser,
 }: LiveRoomClientProps) {
+  const router = useRouter();
   const isTeacher = currentUser.role === 'teacher';
-  const sessionId = initialSession.id;
+  const normalizedMyId = currentUser.id.toLowerCase();
 
-  // Trạng thái phòng & đồng hồ
+  // ── Session & Room State ──
   const [sessionStatus, setSessionStatus] = useState<'live' | 'ended'>(initialSession.status);
-  const [elapsedSeconds, setElapsedSeconds] = useState<number>(initialSession.durationSeconds);
-  const [participants, setParticipants] = useState<LiveClassParticipantRecord[]>([
-    {
-      id: 'local-init',
-      userId: currentUser.id,
-      fullName: currentUser.fullName,
-      email: currentUser.email,
-      studentCode: currentUser.studentCode,
-      role: currentUser.role,
-      joinedAt: new Date().toISOString(),
-      leftAt: null,
-      lastHeartbeatAt: new Date().toISOString(),
-      durationSeconds: 0,
-      isOnline: true,
-      mediaState: { camOn: false, micOn: false, screenSharing: false },
-    },
-  ]);
-
-  // Trạng thái Media local
-  const [camOn, setCamOn] = useState(false);
-  const [micOn, setMicOn] = useState(false);
-  const [screenSharing, setScreenSharing] = useState(false);
-  const [localCameraStream, setLocalCameraStream] = useState<MediaStream | null>(null);
-  const [localScreenStream, setLocalScreenStream] = useState<MediaStream | null>(null);
-  const [remoteStreams, setRemoteStreams] = useState<Record<string, MediaStream>>({});
-
-  // Thông báo Toast & Modal
-  const [toastMessage, setToastMessage] = useState<string>('');
-  const [showEndConfirm, setShowEndConfirm] = useState(false);
-  const [isEndingClass, setIsEndingClass] = useState(false);
-  const [isLeaving, setIsLeaving] = useState(false);
-
-  // Panel bên phải: Chat / Danh sách người tham gia
-  const [sidePanel, setSidePanel] = useState<'none' | 'chat' | 'participants'>('chat');
+  const [isRoomJoined, setIsRoomJoined] = useState(false);
+  const [participants, setParticipants] = useState<LiveClassParticipantRecord[]>([]);
   const [messages, setMessages] = useState<LiveClassChatMessage[]>(initialMessages);
   const [chatInput, setChatInput] = useState('');
   const [isSendingChat, setIsSendingChat] = useState(false);
-  const [unreadCount, setUnreadCount] = useState(0);
+  const [elapsedSeconds, setElapsedSeconds] = useState<number>(initialSession.durationSeconds || 0);
 
-  // Refs dùng cho WebRTC & dọn dẹp phần cứng triệt để
+  // ── Local Hardware & Media State ──
+  const [camOn, setCamOn] = useState(false);
+  const [micOn, setMicOn] = useState(false);
+  const [screenSharing, setScreenSharing] = useState(false);
+  const [localDisplayStream, setLocalDisplayStream] = useState<MediaStream | null>(null);
+  const [localVideoTrackId, setLocalVideoTrackId] = useState<string | null>(null);
+  const [localAudioTrackId, setLocalAudioTrackId] = useState<string | null>(null);
+  const [mediaNotice, setMediaNotice] = useState<string | null>(null);
+  const [secureContextWarning, setSecureContextWarning] = useState<string | null>(null);
+  const [isTogglingCam, setIsTogglingCam] = useState(false);
+  const [isTogglingMic, setIsTogglingMic] = useState(false);
+  const [isTogglingScreen, setIsTogglingScreen] = useState(false);
+
+  // ── Device Selector State ──
+  const [deviceMenuOpen, setDeviceMenuOpen] = useState(false);
+  const [videoDevices, setVideoDevices] = useState<DeviceOption[]>([]);
+  const [audioDevices, setAudioDevices] = useState<DeviceOption[]>([]);
+  const [selectedVideoDeviceId, setSelectedVideoDeviceId] = useState<string>('');
+  const [selectedAudioDeviceId, setSelectedAudioDeviceId] = useState<string>('');
+
+  // ── Remote WebRTC Media & Connection State ──
+  const [remoteStreams, setRemoteStreams] = useState<Record<string, MediaStream>>({});
+  const [peerConnStates, setPeerConnStates] = useState<
+    Record<string, RTCIceConnectionState>
+  >({});
+  const [remoteMediaOverrides, setRemoteMediaOverrides] = useState<
+    Record<string, RemoteMediaOverride>
+  >({});
+  const [audioAutoplayBlocked, setAudioAutoplayBlocked] = useState(false);
+  const [playbackNonce, setPlaybackNonce] = useState(0);
+
+  // ── Layout, Sidebars & Modals ──
+  const [layoutMode, setLayoutMode] = useState<'spotlight' | 'grid'>('spotlight');
+  const [pinnedUserId, setPinnedUserId] = useState<string | null>(null);
+  const [sidePanel, setSidePanel] = useState<'none' | 'chat' | 'participants'>('none');
+  const [unreadChatCount, setUnreadChatCount] = useState(0);
+  const [copiedCode, setCopiedCode] = useState(false);
+  const [confirmEndOpen, setConfirmEndOpen] = useState(false);
+  const [isEndingSession, setIsEndingSession] = useState(false);
+  const [isLeavingRoom, setIsLeavingRoom] = useState(false);
+  const [endedNotice, setEndedNotice] = useState<string | null>(null);
+
+  // ── Core Mutable Refs (WebRTC, Streams, Concurrency Locks, StrictMode safety) ──
+  const clientInstanceIdRef = useRef<string>(createClientInstanceId());
+  const localMediaSeqRef = useRef<number>(0);
   const camStreamRef = useRef<MediaStream | null>(null);
+  const micStreamRef = useRef<MediaStream | null>(null);
   const screenStreamRef = useRef<MediaStream | null>(null);
-  const peerMapRef = useRef<Map<string, RTCPeerConnection>>(new Map());
+  const camOnRef = useRef(false);
+  const micOnRef = useRef(false);
+  const screenSharingRef = useRef(false);
+  const selectedVideoDeviceIdRef = useRef('');
+  const selectedAudioDeviceIdRef = useRef('');
+
+  const peerMapRef = useRef<Map<string, PeerEntry>>(new Map());
+  const remoteStreamMapRef = useRef<Map<string, MediaStream>>(new Map());
   const pendingIceMapRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map());
-  const mediaStateRef = useRef<LiveParticipantMediaState>({
-    camOn: false,
-    micOn: false,
-    screenSharing: false,
-  });
-  const sidePanelRef = useRef(sidePanel);
-  const seenMessageIdsRef = useRef<Set<string>>(new Set(initialMessages.map((m) => m.id)));
+  const outgoingIceBatchRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map());
+  const outgoingIceTimerRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+  const processedSignalIdsRef = useRef<Set<string>>(new Set());
+  const remoteMediaRegistryRef = useRef<Map<string, HTMLMediaElement>>(new Map());
+
+  const isPollingSignalsRef = useRef(false);
+  const isPollingMessagesRef = useRef(false);
   const hasCleanedUpRef = useRef(false);
-  const chatEndRef = useRef<HTMLDivElement | null>(null);
-  const spotlightContainerRef = useRef<HTMLDivElement | null>(null);
+  const hasExplicitlyExitedRef = useRef(false);
+  const pendingUnmountLeaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const sidePanelRef = useRef(sidePanel);
+  const chatBottomRef = useRef<HTMLDivElement | null>(null);
+  const knownMessageIdsRef = useRef<Set<string>>(new Set(initialMessages.map((m) => m.id)));
 
   useEffect(() => {
     sidePanelRef.current = sidePanel;
     if (sidePanel === 'chat') {
-      setUnreadCount(0);
+      setUnreadChatCount(0);
     }
   }, [sidePanel]);
 
   useEffect(() => {
-    mediaStateRef.current = { camOn, micOn, screenSharing };
-  }, [camOn, micOn, screenSharing]);
-
-  // Mặc định đóng panel phụ trên mobile (< 1024px) lúc vừa vào để video chiếm trọn màn hình
-  useEffect(() => {
-    if (typeof window !== 'undefined' && window.innerWidth < 1024) {
-      setSidePanel('none');
+    if (sidePanel === 'chat') {
+      chatBottomRef.current?.scrollIntoView({ behavior: 'smooth' });
     }
-  }, []);
+  }, [messages.length, sidePanel]);
 
-  // Đồng hồ đếm thời gian buổi học trực tiếp (HH:MM:SS)
+  // ── Auto-dismiss toast notice after 6s ──
+  useEffect(() => {
+    if (!mediaNotice) return;
+    const t = setTimeout(() => setMediaNotice(null), 6500);
+    return () => clearTimeout(t);
+  }, [mediaNotice]);
+
+  // ── Live Session Clock (ticks every 1s) ──
   useEffect(() => {
     if (sessionStatus !== 'live') return;
     const startMs = Date.parse(initialSession.startedAt);
@@ -290,1376 +290,2511 @@ export function LiveRoomClient({
       }
     };
     updateClock();
-    const timer = window.setInterval(updateClock, 1000);
-    return () => window.clearInterval(timer);
+    const timer = setInterval(updateClock, 1000);
+    return () => clearInterval(timer);
   }, [initialSession.startedAt, sessionStatus]);
 
-  // Cuộn khung chat xuống tin mới nhất
-  useEffect(() => {
-    if (sidePanel === 'chat') {
-      chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  // ── Media Element Registry (for synchronous user-gesture audio unlock) ──
+  const registerMediaEl = useCallback((key: string, el: HTMLMediaElement | null) => {
+    if (el) {
+      remoteMediaRegistryRef.current.set(key, el);
+    } else {
+      remoteMediaRegistryRef.current.delete(key);
     }
-  }, [messages, sidePanel]);
-
-  const showToast = useCallback((msg: string) => {
-    setToastMessage(msg);
   }, []);
 
-  useEffect(() => {
-    if (!toastMessage) return;
-    const t = window.setTimeout(() => setToastMessage(''), 5500);
-    return () => window.clearTimeout(t);
-  }, [toastMessage]);
+  const handleAutoplayBlocked = useCallback(() => {
+    setAudioAutoplayBlocked(true);
+  }, []);
 
+  const handleUnlockAudio = useCallback(() => {
+    setAudioAutoplayBlocked(false);
+    remoteMediaRegistryRef.current.forEach((el) => {
+      el.muted = false;
+      el.volume = 1.0;
+      void el.play().catch(() => {});
+    });
+    setPlaybackNonce((n) => n + 1);
+  }, []);
+
+  // ── Helpers for Active Local Tracks & Composed Preview Stream ──
+  const getActiveLocalVideoTrack = useCallback((): MediaStreamTrack | null => {
+    if (screenSharingRef.current) {
+      const screenTrack = screenStreamRef.current
+        ?.getVideoTracks()
+        .find((t) => t.readyState === 'live');
+      if (screenTrack) return screenTrack;
+    }
+    if (camOnRef.current) {
+      const camTrack = camStreamRef.current
+        ?.getVideoTracks()
+        .find((t) => t.readyState === 'live');
+      if (camTrack) return camTrack;
+    }
+    return null;
+  }, []);
+
+  const getActiveLocalAudioTrack = useCallback((): MediaStreamTrack | null => {
+    const audioTrack = micStreamRef.current
+      ?.getAudioTracks()
+      .find((t) => t.readyState === 'live');
+    return audioTrack ?? null;
+  }, []);
+
+  const rebuildLocalDisplayStream = useCallback(() => {
+    const videoTrack = getActiveLocalVideoTrack();
+    const audioTrack = getActiveLocalAudioTrack();
+    const tracks: MediaStreamTrack[] = [];
+    if (videoTrack) tracks.push(videoTrack);
+    if (audioTrack) tracks.push(audioTrack);
+
+    setLocalVideoTrackId(videoTrack?.id ?? null);
+    setLocalAudioTrackId(audioTrack?.id ?? null);
+    setLocalDisplayStream(tracks.length > 0 ? new MediaStream(tracks) : null);
+  }, [getActiveLocalAudioTrack, getActiveLocalVideoTrack]);
+
+  // ── Enumerate Camera & Micro Devices ──
+  const refreshMediaDevices = useCallback(async () => {
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.enumerateDevices) return;
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const vids: DeviceOption[] = [];
+      const auds: DeviceOption[] = [];
+      let camIdx = 1;
+      let micIdx = 1;
+
+      for (const d of devices) {
+        if (d.kind === 'videoinput') {
+          vids.push({
+            deviceId: d.deviceId,
+            label: d.label?.trim() || `Camera ${camIdx++}`,
+          });
+        } else if (d.kind === 'audioinput') {
+          auds.push({
+            deviceId: d.deviceId,
+            label: d.label?.trim() || `Micro ${micIdx++}`,
+          });
+        }
+      }
+
+      setVideoDevices(vids);
+      setAudioDevices(auds);
+
+      const activeVidId = camStreamRef.current?.getVideoTracks()[0]?.getSettings?.().deviceId;
+      if (activeVidId) {
+        selectedVideoDeviceIdRef.current = activeVidId;
+        setSelectedVideoDeviceId(activeVidId);
+      } else if (!selectedVideoDeviceIdRef.current && vids[0]?.deviceId) {
+        selectedVideoDeviceIdRef.current = vids[0].deviceId;
+        setSelectedVideoDeviceId(vids[0].deviceId);
+      }
+
+      const activeAudId = micStreamRef.current?.getAudioTracks()[0]?.getSettings?.().deviceId;
+      if (activeAudId) {
+        selectedAudioDeviceIdRef.current = activeAudId;
+        setSelectedAudioDeviceId(activeAudId);
+      } else if (!selectedAudioDeviceIdRef.current && auds[0]?.deviceId) {
+        selectedAudioDeviceIdRef.current = auds[0].deviceId;
+        setSelectedAudioDeviceId(auds[0].deviceId);
+      }
+    } catch {
+      // Ignore device enumeration errors in restricted environments
+    }
+  }, []);
+
+  // ── Signal Sending Helpers ──
   const sendSignal = useCallback(
     async (
-      toUserId: string,
       signalType: 'offer' | 'answer' | 'ice' | 'media-state',
+      toUserId: string,
       payload: Record<string, unknown>,
     ) => {
       if (hasCleanedUpRef.current) return;
+      if (signalType !== 'media-state' && toUserId.toLowerCase() === normalizedMyId) return;
+
       try {
-        await fetch(`/api/live-classes/${sessionId}/signal`, {
+        await fetch(`/api/live-classes/${initialSession.id}/signal`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ toUserId, signalType, payload }),
+          cache: 'no-store',
+          body: JSON.stringify({
+            signalType,
+            toUserId,
+            payload: {
+              ...payload,
+              instanceId: clientInstanceIdRef.current,
+            },
+          }),
         });
       } catch {
-        // Bỏ qua lỗi mạng tạm thời khi gửi tín hiệu WebRTC
+        // Ignore transient network drops; next poll / ICE restart recovers
       }
     },
-    [sessionId],
+    [initialSession.id, normalizedMyId],
   );
 
   const broadcastMediaState = useCallback(
-    (next: LiveParticipantMediaState) => {
-      mediaStateRef.current = next;
-      setParticipants((prev) =>
-        prev.map((p) => (p.userId === currentUser.id ? { ...p, mediaState: next } : p)),
-      );
-      void sendSignal('*', 'media-state', next);
-    },
-    [currentUser.id, sendSignal],
-  );
-
-  /**
-   * Dừng triệt để toàn bộ Camera, Micro, Screen Share và đóng mọi kết nối RTCPeerConnection.
-   */
-  const stopAllHardwareAndPeers = useCallback(() => {
-    if (camStreamRef.current) {
-      camStreamRef.current.getTracks().forEach((t) => {
-        try {
-          t.stop();
-        } catch {
-          // ignore
-        }
-      });
-      camStreamRef.current = null;
-      setLocalCameraStream(null);
-    }
-
-    if (screenStreamRef.current) {
-      screenStreamRef.current.getTracks().forEach((t) => {
-        try {
-          t.stop();
-        } catch {
-          // ignore
-        }
-      });
-      screenStreamRef.current = null;
-      setLocalScreenStream(null);
-    }
-
-    for (const pc of peerMapRef.current.values()) {
-      try {
-        pc.onicecandidate = null;
-        pc.ontrack = null;
-        pc.close();
-      } catch {
-        // ignore
-      }
-    }
-    peerMapRef.current.clear();
-    pendingIceMapRef.current.clear();
-    setRemoteStreams({});
-    setCamOn(false);
-    setMicOn(false);
-    setScreenSharing(false);
-  }, []);
-
-  /**
-   * Lấy VideoTrack ưu tiên phát đi (nếu đang trình chiếu -> screenTrack, ngược lại -> cameraTrack).
-   */
-  const getActiveOutgoingVideoTrack = useCallback((): MediaStreamTrack | null => {
-    const sTrack = screenStreamRef.current?.getVideoTracks().find((t) => t.readyState === 'live');
-    if (sTrack) return sTrack;
-    const cTrack = camStreamRef.current?.getVideoTracks().find((t) => t.readyState === 'live');
-    return cTrack ?? null;
-  }, []);
-
-  const getActiveOutgoingAudioTrack = useCallback((): MediaStreamTrack | null => {
-    const aTrack = camStreamRef.current?.getAudioTracks().find((t) => t.readyState === 'live');
-    return aTrack ?? null;
-  }, []);
-
-  /**
-   * Tạo hoặc lấy RTCPeerConnection tới một peer cụ thể trong phòng.
-   */
-  const getOrCreatePeerConnection = useCallback(
-    (peerUserId: string): RTCPeerConnection => {
-      const existing = peerMapRef.current.get(peerUserId);
-      if (existing) return existing;
-
-      const pc = new RTCPeerConnection(RTC_CONFIG);
-      peerMapRef.current.set(peerUserId, pc);
-
-      const outgoingVideo = getActiveOutgoingVideoTrack();
-      const outgoingAudio = getActiveOutgoingAudioTrack();
-      const carrierStream = new MediaStream();
-      if (outgoingVideo) carrierStream.addTrack(outgoingVideo);
-      if (outgoingAudio) carrierStream.addTrack(outgoingAudio);
-
-      if (outgoingVideo) {
-        pc.addTrack(outgoingVideo, carrierStream);
-      } else {
-        // Quan trọng: thêm recvonly transceiver để máy không có webcam vẫn xem được video/trình chiếu từ GV!
-        pc.addTransceiver('video', { direction: 'recvonly' });
-      }
-
-      if (outgoingAudio) {
-        pc.addTrack(outgoingAudio, carrierStream);
-      } else {
-        pc.addTransceiver('audio', { direction: 'recvonly' });
-      }
-
-      pc.onicecandidate = (event) => {
-        if (event.candidate) {
-          void sendSignal(peerUserId, 'ice', { candidate: event.candidate.toJSON() });
-        }
+    (next: Partial<LiveParticipantMediaState>) => {
+      const seq = ++localMediaSeqRef.current;
+      const payload = {
+        camOn: next.camOn ?? camOnRef.current,
+        micOn: next.micOn ?? micOnRef.current,
+        screenSharing: next.screenSharing ?? screenSharingRef.current,
+        seq,
       };
 
-      pc.ontrack = (event) => {
-        const incomingStream = event.streams[0] || new MediaStream([event.track]);
-        setRemoteStreams((prev) => ({
-          ...prev,
-          [peerUserId]: incomingStream,
-        }));
-      };
-
-      pc.onconnectionstatechange = () => {
-        if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
-          if (peerMapRef.current.get(peerUserId) === pc) {
-            peerMapRef.current.delete(peerUserId);
+      // 1. Truyền tức thì qua kênh P2P RTCDataChannel tới mọi peer đang mở (< 50ms)
+      const dcMessage = JSON.stringify({
+        type: 'media-state',
+        ...payload,
+        instanceId: clientInstanceIdRef.current,
+      });
+      peerMapRef.current.forEach((entry) => {
+        if (entry.ctrlChannel && entry.ctrlChannel.readyState === 'open') {
+          try {
+            entry.ctrlChannel.send(dcMessage);
+          } catch {
+            // Ignore transient datachannel send error
           }
         }
-      };
+      });
 
-      return pc;
-    },
-    [getActiveOutgoingAudioTrack, getActiveOutgoingVideoTrack, sendSignal],
-  );
-
-  /**
-   * Gửi lại Offer tới tất cả peers khi vừa thêm/thay track mới (VD bật cam muộn hoặc bật trình chiếu).
-   */
-  const syncOutgoingTrackToAllPeers = useCallback(
-    async (kind: 'video' | 'audio', newTrack: MediaStreamTrack | null) => {
-      for (const [peerId, pc] of peerMapRef.current.entries()) {
-        try {
-          const sender = pc
-            .getSenders()
-            .find((s) => s.track?.kind === kind) ??
-            pc.getTransceivers().find((t) => t.receiver.track?.kind === kind)?.sender;
-
-          if (sender && sender.track) {
-            await sender.replaceTrack(newTrack);
-          } else if (newTrack) {
-            const carrier = new MediaStream([newTrack]);
-            const transceiver = pc.getTransceivers().find((t) => t.receiver.track?.kind === kind);
-            if (transceiver) {
-              transceiver.direction = 'sendrecv';
-              await transceiver.sender.replaceTrack(newTrack);
-            } else {
-              pc.addTrack(newTrack, carrier);
-            }
-            const offer = await pc.createOffer();
-            await pc.setLocalDescription(offer);
-            await sendSignal(peerId, 'offer', { sdp: pc.localDescription?.toJSON() });
-          }
-        } catch {
-          // Không làm gián đoạn các peer khác
-        }
-      }
+      // 2. Lưu bền vững trên SQL Server ở nền (KHÔNG chặn nút Cam/Mic)
+      void sendSignal('media-state', '*', payload);
     },
     [sendSignal],
   );
 
-  /**
-   * Xử lý gói tín hiệu WebRTC đến (Offer / Answer / ICE).
-   */
-  const handleIncomingSignal = useCallback(
-    async (sig: LiveClassSignalItem) => {
-      const peerId = sig.fromUserId;
-      if (!peerId || peerId === currentUser.id) return;
+  // ── Remote Stream Publishing (NEVER overwrites audio with video or vice versa!) ──
+  const publishRemoteStream = useCallback((peerUserId: string) => {
+    const persistent = remoteStreamMapRef.current.get(peerUserId);
+    if (!persistent) {
+      setRemoteStreams((prev) => {
+        if (!(peerUserId in prev)) return prev;
+        const copy = { ...prev };
+        delete copy[peerUserId];
+        return copy;
+      });
+      return;
+    }
+
+    const liveTracks = persistent.getTracks().filter((t) => t.readyState === 'live');
+    setRemoteStreams((prev) => ({
+      ...prev,
+      [peerUserId]: new MediaStream(liveTracks),
+    }));
+  }, []);
+
+  // ── Clean Peer Teardown ──
+  const closePeer = useCallback((peerUserId: string) => {
+    const entry = peerMapRef.current.get(peerUserId);
+    if (entry) {
+      if (entry.disconnectTimer) {
+        clearTimeout(entry.disconnectTimer);
+        entry.disconnectTimer = null;
+      }
+      try {
+        if (entry.ctrlChannel) {
+          entry.ctrlChannel.onmessage = null;
+          entry.ctrlChannel.onopen = null;
+          entry.ctrlChannel.close();
+        }
+        entry.pc.onicecandidate = null;
+        entry.pc.ontrack = null;
+        entry.pc.oniceconnectionstatechange = null;
+        entry.pc.onconnectionstatechange = null;
+        entry.pc.onnegotiationneeded = null;
+        entry.pc.close();
+      } catch {
+        // Ignore close errors
+      }
+      peerMapRef.current.delete(peerUserId);
+    }
+
+    remoteStreamMapRef.current.delete(peerUserId);
+    pendingIceMapRef.current.delete(peerUserId);
+    outgoingIceBatchRef.current.delete(peerUserId);
+    const iceTimer = outgoingIceTimerRef.current.get(peerUserId);
+    if (iceTimer) {
+      clearTimeout(iceTimer);
+      outgoingIceTimerRef.current.delete(peerUserId);
+    }
+
+    setRemoteStreams((prev) => {
+      if (!(peerUserId in prev)) return prev;
+      const copy = { ...prev };
+      delete copy[peerUserId];
+      return copy;
+    });
+
+    setRemoteMediaOverrides((prev) => {
+      if (!(peerUserId in prev)) return prev;
+      const copy = { ...prev };
+      delete copy[peerUserId];
+      return copy;
+    });
+
+    setPeerConnStates((prev) => {
+      if (!(peerUserId in prev)) return prev;
+      const copy = { ...prev };
+      delete copy[peerUserId];
+      return copy;
+    });
+  }, []);
+
+  // ── Ensure Bidirectional Unified-Plan Transceivers (sendrecv audio + sendrecv video) ──
+  const ensureBidirectionalTransceivers = useCallback(
+    async (pc: RTCPeerConnection, createIfMissing: boolean) => {
+      const activeAudio = getActiveLocalAudioTrack();
+      const activeVideo = getActiveLocalVideoTrack();
+
+      const syncKind = async (kind: 'audio' | 'video', track: MediaStreamTrack | null) => {
+        let transceiver = findTransceiverByKind(pc, kind);
+        if (!transceiver && createIfMissing) {
+          transceiver = pc.addTransceiver(kind, { direction: 'sendrecv' });
+        }
+        if (!transceiver) return;
+
+        if (transceiver.direction !== 'sendrecv') {
+          try {
+            transceiver.direction = 'sendrecv';
+          } catch {
+            // Ignore if transceiver is already stopped
+          }
+        }
+
+        if (transceiver.sender.track !== track) {
+          try {
+            await transceiver.sender.replaceTrack(track);
+          } catch {
+            // Ignore replaceTrack error if peer closed concurrently
+          }
+        }
+      };
+
+      await syncKind('audio', activeAudio);
+      await syncKind('video', activeVideo);
+    },
+    [getActiveLocalAudioTrack, getActiveLocalVideoTrack],
+  );
+
+  // ── Flush Queued ICE Candidates Once Remote Description Is Set ──
+  const flushPendingIce = useCallback(async (peerUserId: string, pc: RTCPeerConnection) => {
+    if (!pc.remoteDescription || !pc.remoteDescription.type) return;
+    const queued = pendingIceMapRef.current.get(peerUserId);
+    if (!queued || queued.length === 0) return;
+
+    pendingIceMapRef.current.delete(peerUserId);
+    for (const candidateInit of queued) {
+      if (pc.signalingState === 'closed') break;
+      try {
+        await pc.addIceCandidate(new RTCIceCandidate(candidateInit));
+      } catch {
+        // Ignore stale ICE candidates safely
+      }
+    }
+  }, []);
+
+  // ── Forward declarations via ref for mutual recursion (ICE restart / offer creation) ──
+  const sendOfferToPeerRef = useRef<
+    (peerUserId: string, options?: { iceRestart?: boolean; remoteInstanceId?: string }) => Promise<void>
+  >(async () => {});
+
+  // ── Create / Retrieve RTCPeerConnection Entry ──
+  const createPeerEntry = useCallback(
+    (peerUserId: string, remoteInstanceId?: string): PeerEntry => {
+      const existing = peerMapRef.current.get(peerUserId);
+      if (existing) {
+        if (remoteInstanceId && !existing.remoteInstanceId) {
+          existing.remoteInstanceId = remoteInstanceId;
+        }
+        return existing;
+      }
+
+      const pc = new RTCPeerConnection(RTC_CONFIG);
+      const polite = normalizedMyId > peerUserId.toLowerCase();
+
+      // Kênh P2P DataChannel thỏa thuận sẵn (id: 0) để đồng bộ trạng thái Cam/Mic/Trình chiếu tức thì (< 50ms)
+      let ctrlChannel: RTCDataChannel | null = null;
+      try {
+        ctrlChannel = pc.createDataChannel('live-ctrl', {
+          negotiated: true,
+          id: 0,
+        });
+        ctrlChannel.onopen = () => {
+          if (hasCleanedUpRef.current || ctrlChannel?.readyState !== 'open') return;
+          try {
+            ctrlChannel.send(
+              JSON.stringify({
+                type: 'media-state',
+                camOn: camOnRef.current,
+                micOn: micOnRef.current,
+                screenSharing: screenSharingRef.current,
+                seq: localMediaSeqRef.current,
+                instanceId: clientInstanceIdRef.current,
+              }),
+            );
+          } catch {
+            // Ignore transient datachannel send error
+          }
+        };
+        ctrlChannel.onmessage = (ev) => {
+          try {
+            const msg = JSON.parse(String(ev.data)) as {
+              type?: string;
+              camOn?: boolean;
+              micOn?: boolean;
+              screenSharing?: boolean;
+              seq?: number;
+              instanceId?: string;
+            };
+            if (msg?.type === 'media-state') {
+              const incomingSeq = typeof msg.seq === 'number' ? msg.seq : 0;
+              setRemoteMediaOverrides((prev) => {
+                const cur = prev[peerUserId];
+                if (
+                  cur &&
+                  cur.instanceId &&
+                  msg.instanceId &&
+                  cur.instanceId === msg.instanceId &&
+                  incomingSeq < cur.seq
+                ) {
+                  return prev;
+                }
+                return {
+                  ...prev,
+                  [peerUserId]: {
+                    camOn: Boolean(msg.camOn),
+                    micOn: Boolean(msg.micOn),
+                    screenSharing: Boolean(msg.screenSharing),
+                    seq: incomingSeq,
+                    instanceId: msg.instanceId,
+                    updatedAt: Date.now(),
+                  },
+                };
+              });
+            }
+          } catch {
+            // Ignore malformed datachannel payload
+          }
+        };
+      } catch {
+        ctrlChannel = null;
+      }
+
+      const entry: PeerEntry = {
+        pc,
+        ctrlChannel,
+        polite,
+        makingOffer: false,
+        ignoreOffer: false,
+        isSettingRemoteAnswerPending: false,
+        remoteInstanceId,
+        disconnectTimer: null,
+        iceRestartCount: 0,
+      };
+
+      peerMapRef.current.set(peerUserId, entry);
+      setPeerConnStates((prev) => ({ ...prev, [peerUserId]: pc.iceConnectionState }));
+
+      // 1. Gom nhóm Trickle ICE candidates (batch 140ms) để giảm ~90% HTTP POST song song tới server
+      const flushOutgoingIceBatch = () => {
+        const timer = outgoingIceTimerRef.current.get(peerUserId);
+        if (timer) {
+          clearTimeout(timer);
+          outgoingIceTimerRef.current.delete(peerUserId);
+        }
+        const batch = outgoingIceBatchRef.current.get(peerUserId);
+        if (!batch || batch.length === 0 || hasCleanedUpRef.current) return;
+        outgoingIceBatchRef.current.delete(peerUserId);
+        void sendSignal('ice', peerUserId, { candidates: batch });
+      };
+
+      pc.onicecandidate = (event) => {
+        if (hasCleanedUpRef.current) return;
+        if (event.candidate) {
+          const batch = outgoingIceBatchRef.current.get(peerUserId) ?? [];
+          batch.push(event.candidate.toJSON());
+          outgoingIceBatchRef.current.set(peerUserId, batch);
+          if (!outgoingIceTimerRef.current.has(peerUserId)) {
+            const t = setTimeout(flushOutgoingIceBatch, 140);
+            outgoingIceTimerRef.current.set(peerUserId, t);
+          }
+        } else {
+          // Gathering complete -> flush ngay gói còn lại
+          flushOutgoingIceBatch();
+        }
+      };
+
+      // 2. Receive remote Audio & Video tracks WITHOUT ever overwriting existing tracks
+      pc.ontrack = (event) => {
+        const track = event.track;
+        let persistent = remoteStreamMapRef.current.get(peerUserId);
+        if (!persistent) {
+          persistent = new MediaStream();
+          remoteStreamMapRef.current.set(peerUserId, persistent);
+        }
+
+        // Remove stale tracks of the same kind with a different ID
+        for (const existingTrack of persistent.getTracks()) {
+          if (existingTrack.kind === track.kind && existingTrack.id !== track.id) {
+            persistent.removeTrack(existingTrack);
+          }
+        }
+
+        if (!persistent.getTracks().some((t) => t.id === track.id)) {
+          persistent.addTrack(track);
+        }
+
+        track.onunmute = () => {
+          publishRemoteStream(peerUserId);
+        };
+        track.onmute = () => {
+          publishRemoteStream(peerUserId);
+        };
+        track.onended = () => {
+          const streamRef = remoteStreamMapRef.current.get(peerUserId);
+          if (streamRef) {
+            streamRef.removeTrack(track);
+            publishRemoteStream(peerUserId);
+          }
+        };
+
+        publishRemoteStream(peerUserId);
+      };
+
+      // 3. Monitor ICE Connection State + Automatic ICE Restart Recovery
+      pc.oniceconnectionstatechange = () => {
+        const currentEntry = peerMapRef.current.get(peerUserId);
+        if (!currentEntry || currentEntry.pc !== pc) return;
+
+        const state = pc.iceConnectionState;
+        setPeerConnStates((prev) => ({ ...prev, [peerUserId]: state }));
+
+        if (state === 'connected' || state === 'completed') {
+          if (currentEntry.disconnectTimer) {
+            clearTimeout(currentEntry.disconnectTimer);
+            currentEntry.disconnectTimer = null;
+          }
+          currentEntry.iceRestartCount = 0;
+          publishRemoteStream(peerUserId);
+          return;
+        }
+
+        if (state === 'disconnected') {
+          if (!currentEntry.disconnectTimer && !hasCleanedUpRef.current) {
+            currentEntry.disconnectTimer = setTimeout(() => {
+              const latest = peerMapRef.current.get(peerUserId);
+              if (!latest || latest.pc !== pc || hasCleanedUpRef.current) return;
+              if (pc.iceConnectionState === 'disconnected' || pc.iceConnectionState === 'failed') {
+                if (latest.iceRestartCount < 2) {
+                  latest.iceRestartCount += 1;
+                  void sendOfferToPeerRef.current(peerUserId, { iceRestart: true });
+                } else {
+                  const savedInst = latest.remoteInstanceId;
+                  closePeer(peerUserId);
+                  if (!latest.polite) {
+                    void sendOfferToPeerRef.current(peerUserId, { remoteInstanceId: savedInst });
+                  }
+                }
+              }
+            }, 5000);
+          }
+          return;
+        }
+
+        if (state === 'failed' && !hasCleanedUpRef.current) {
+          if (currentEntry.disconnectTimer) {
+            clearTimeout(currentEntry.disconnectTimer);
+            currentEntry.disconnectTimer = null;
+          }
+          if (currentEntry.iceRestartCount < 2) {
+            currentEntry.iceRestartCount += 1;
+            void sendOfferToPeerRef.current(peerUserId, { iceRestart: true });
+          } else {
+            const savedInst = currentEntry.remoteInstanceId;
+            closePeer(peerUserId);
+            if (!currentEntry.polite) {
+              void sendOfferToPeerRef.current(peerUserId, { remoteInstanceId: savedInst });
+            }
+          }
+        }
+      };
+
+      return entry;
+    },
+    [closePeer, normalizedMyId, publishRemoteStream, sendSignal],
+  );
+
+  // ── Create & Send Offer (Initial or ICE Restart / Renegotiation) ──
+  const sendOfferToPeer = useCallback(
+    async (
+      peerUserId: string,
+      options?: { iceRestart?: boolean; remoteInstanceId?: string },
+    ) => {
+      if (hasCleanedUpRef.current || peerUserId.toLowerCase() === normalizedMyId) return;
+
+      const entry = createPeerEntry(peerUserId, options?.remoteInstanceId);
+      const pc = entry.pc;
+
+      if (pc.signalingState === 'closed' || entry.makingOffer) return;
+      if (pc.signalingState !== 'stable') return;
 
       try {
-        const pc = getOrCreatePeerConnection(peerId);
+        entry.makingOffer = true;
+        await ensureBidirectionalTransceivers(pc, true);
 
+        const offer = await pc.createOffer(
+          options?.iceRestart ? { iceRestart: true } : undefined,
+        );
+        if (pc.signalingState !== 'stable' || hasCleanedUpRef.current) return;
+
+        await pc.setLocalDescription(offer);
+        if (pc.localDescription) {
+          await sendSignal('offer', peerUserId, {
+            sdp: {
+              type: pc.localDescription.type,
+              sdp: pc.localDescription.sdp,
+            },
+          });
+        }
+      } catch {
+        // Ignore transient glare / close race safely
+      } finally {
+        entry.makingOffer = false;
+      }
+    },
+    [createPeerEntry, ensureBidirectionalTransceivers, normalizedMyId, sendSignal],
+  );
+
+  useEffect(() => {
+    sendOfferToPeerRef.current = sendOfferToPeer;
+  }, [sendOfferToPeer]);
+
+  // ── Push Updated Local Track to ALL Active Peers Dynamically (Cam / Mic / Screen / Device Switch) ──
+  const syncOutgoingTrackToAllPeers = useCallback(
+    async (kind: 'audio' | 'video', nextTrack: MediaStreamTrack | null) => {
+      const entries = Array.from(peerMapRef.current.entries());
+      for (const [peerId, entry] of entries) {
+        const pc = entry.pc;
+        if (pc.signalingState === 'closed') continue;
+
+        try {
+          let transceiver = findTransceiverByKind(pc, kind);
+          let needsRenegotiation = false;
+
+          if (!transceiver) {
+            transceiver = pc.addTransceiver(kind, { direction: 'sendrecv' });
+            needsRenegotiation = true;
+          }
+
+          if (transceiver.direction !== 'sendrecv') {
+            transceiver.direction = 'sendrecv';
+            needsRenegotiation = true;
+          }
+
+          await transceiver.sender.replaceTrack(nextTrack);
+
+          if (
+            nextTrack &&
+            transceiver.currentDirection &&
+            transceiver.currentDirection !== 'sendrecv' &&
+            transceiver.currentDirection !== 'sendonly'
+          ) {
+            needsRenegotiation = true;
+          }
+
+          if (needsRenegotiation && pc.signalingState === 'stable') {
+            void sendOfferToPeer(peerId);
+          }
+        } catch {
+          // Ignore if peer closed concurrently
+        }
+      }
+    },
+    [sendOfferToPeer],
+  );
+
+  const syncAllOutgoingTracksToAllPeers = useCallback(async () => {
+    const activeAudio = getActiveLocalAudioTrack();
+    const activeVideo = getActiveLocalVideoTrack();
+    const entries = Array.from(peerMapRef.current.entries());
+
+    for (const [peerId, entry] of entries) {
+      const pc = entry.pc;
+      if (pc.signalingState === 'closed') continue;
+
+      try {
+        let needsRenegotiation = false;
+        const kinds: Array<['audio' | 'video', MediaStreamTrack | null]> = [
+          ['audio', activeAudio],
+          ['video', activeVideo],
+        ];
+
+        for (const [kind, track] of kinds) {
+          let transceiver = findTransceiverByKind(pc, kind);
+          if (!transceiver) {
+            transceiver = pc.addTransceiver(kind, { direction: 'sendrecv' });
+            needsRenegotiation = true;
+          }
+          if (transceiver.direction !== 'sendrecv') {
+            transceiver.direction = 'sendrecv';
+            needsRenegotiation = true;
+          }
+          if (transceiver.sender.track !== track) {
+            await transceiver.sender.replaceTrack(track);
+          }
+          if (
+            track &&
+            transceiver.currentDirection &&
+            transceiver.currentDirection !== 'sendrecv' &&
+            transceiver.currentDirection !== 'sendonly'
+          ) {
+            needsRenegotiation = true;
+          }
+        }
+
+        if (needsRenegotiation && pc.signalingState === 'stable') {
+          void sendOfferToPeer(peerId);
+        }
+      } catch {
+        // Ignore if peer closed concurrently
+      }
+    }
+  }, [getActiveLocalAudioTrack, getActiveLocalVideoTrack, sendOfferToPeer]);
+
+  // ── Handle Incoming WebRTC Signal (Perfect Negotiation + F5 Instance Detection) ──
+  const handleIncomingSignal = useCallback(
+    async (sig: LiveClassSignalItem) => {
+      if (hasCleanedUpRef.current) return;
+      if (processedSignalIdsRef.current.has(sig.id)) return;
+      processedSignalIdsRef.current.add(sig.id);
+      if (processedSignalIdsRef.current.size > 600) {
+        const oldest = Array.from(processedSignalIdsRef.current).slice(0, 200);
+        oldest.forEach((id) => processedSignalIdsRef.current.delete(id));
+      }
+
+      const fromUserId = sig.fromUserId.toLowerCase();
+      if (!fromUserId || fromUserId === normalizedMyId) return;
+
+      const remoteInstanceId =
+        typeof sig.payload.instanceId === 'string' && sig.payload.instanceId.trim()
+          ? sig.payload.instanceId.trim()
+          : undefined;
+
+      try {
         if (sig.signalType === 'offer') {
           const sdp = sig.payload.sdp as RTCSessionDescriptionInit | undefined;
-          if (!sdp) return;
-          if (pc.signalingState !== 'stable') {
-            await Promise.all([
-              pc.setLocalDescription({ type: 'rollback' }).catch(() => {}),
-              pc.setRemoteDescription(new RTCSessionDescription(sdp)),
-            ]);
-          } else {
-            await pc.setRemoteDescription(new RTCSessionDescription(sdp));
+          if (!sdp?.type || !sdp?.sdp) return;
+
+          // Nếu peer vừa F5 reload (đổi instanceId) hoặc kết nối cũ đã failed/closed -> dựng lại RTCPeerConnection mới sạch sẽ
+          const existing = peerMapRef.current.get(fromUserId);
+          if (
+            existing &&
+            ((remoteInstanceId &&
+              existing.remoteInstanceId &&
+              existing.remoteInstanceId !== remoteInstanceId) ||
+              existing.pc.iceConnectionState === 'failed' ||
+              existing.pc.signalingState === 'closed')
+          ) {
+            closePeer(fromUserId);
           }
 
-          const queued = pendingIceMapRef.current.get(peerId) || [];
-          pendingIceMapRef.current.delete(peerId);
-          for (const cand of queued) {
-            await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
+          const entry = createPeerEntry(fromUserId, remoteInstanceId);
+          const pc = entry.pc;
+          if (remoteInstanceId) {
+            entry.remoteInstanceId = remoteInstanceId;
           }
+
+          const readyForOffer =
+            !entry.makingOffer &&
+            (pc.signalingState === 'stable' || entry.isSettingRemoteAnswerPending);
+          const offerCollision = !readyForOffer;
+
+          entry.ignoreOffer = !entry.polite && offerCollision;
+          if (entry.ignoreOffer) {
+            return;
+          }
+
+          if (offerCollision && pc.signalingState !== 'stable') {
+            try {
+              await pc.setLocalDescription({ type: 'rollback' });
+            } catch {
+              // Ignore rollback errors if state already transitioned
+            }
+          }
+
+          await pc.setRemoteDescription(new RTCSessionDescription(sdp));
+          // Nâng cấp 2 transceiver từ offer sang sendrecv & gắn local audio/video track ngay trước khi tạo Answer
+          await ensureBidirectionalTransceivers(pc, false);
 
           const answer = await pc.createAnswer();
           await pc.setLocalDescription(answer);
-          await sendSignal(peerId, 'answer', { sdp: pc.localDescription?.toJSON() });
-        } else if (sig.signalType === 'answer') {
-          const sdp = sig.payload.sdp as RTCSessionDescriptionInit | undefined;
-          if (!sdp || pc.signalingState !== 'have-local-offer') return;
-          await pc.setRemoteDescription(new RTCSessionDescription(sdp));
-
-          const queued = pendingIceMapRef.current.get(peerId) || [];
-          pendingIceMapRef.current.delete(peerId);
-          for (const cand of queued) {
-            await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
+          if (pc.localDescription) {
+            await sendSignal('answer', fromUserId, {
+              sdp: {
+                type: pc.localDescription.type,
+                sdp: pc.localDescription.sdp,
+              },
+            });
           }
-        } else if (sig.signalType === 'ice') {
-          const candidate = sig.payload.candidate as RTCIceCandidateInit | undefined;
-          if (!candidate) return;
-          if (pc.remoteDescription && pc.remoteDescription.type) {
-            await pc.addIceCandidate(new RTCIceCandidate(candidate)).catch(() => {});
-          } else {
-            const list = pendingIceMapRef.current.get(peerId) || [];
-            list.push(candidate);
-            pendingIceMapRef.current.set(peerId, list);
+
+          await flushPendingIce(fromUserId, pc);
+          return;
+        }
+
+        if (sig.signalType === 'answer') {
+          const sdp = sig.payload.sdp as RTCSessionDescriptionInit | undefined;
+          if (!sdp?.type || !sdp?.sdp) return;
+
+          const entry = peerMapRef.current.get(fromUserId);
+          if (!entry) return;
+          if (
+            remoteInstanceId &&
+            entry.remoteInstanceId &&
+            entry.remoteInstanceId !== remoteInstanceId
+          ) {
+            // Bỏ qua answer cũ từ tab đã đóng trước F5
+            return;
+          }
+
+          const pc = entry.pc;
+          if (pc.signalingState !== 'have-local-offer') {
+            return;
+          }
+
+          try {
+            entry.isSettingRemoteAnswerPending = true;
+            await pc.setRemoteDescription(new RTCSessionDescription(sdp));
+            if (remoteInstanceId) {
+              entry.remoteInstanceId = remoteInstanceId;
+            }
+          } finally {
+            entry.isSettingRemoteAnswerPending = false;
+          }
+
+          await flushPendingIce(fromUserId, pc);
+          return;
+        }
+
+        if (sig.signalType === 'ice') {
+          const candidatesList: RTCIceCandidateInit[] = Array.isArray(sig.payload.candidates)
+            ? (sig.payload.candidates as RTCIceCandidateInit[])
+            : sig.payload.candidate
+              ? [sig.payload.candidate as RTCIceCandidateInit]
+              : [];
+          if (candidatesList.length === 0) return;
+
+          const entry = peerMapRef.current.get(fromUserId);
+          if (entry?.ignoreOffer) return;
+
+          if (
+            entry &&
+            remoteInstanceId &&
+            entry.remoteInstanceId &&
+            entry.remoteInstanceId !== remoteInstanceId
+          ) {
+            return;
+          }
+
+          if (!entry || !entry.pc.remoteDescription || !entry.pc.remoteDescription.type) {
+            const list = pendingIceMapRef.current.get(fromUserId) ?? [];
+            list.push(...candidatesList);
+            pendingIceMapRef.current.set(fromUserId, list);
+            return;
+          }
+
+          if (entry.pc.signalingState !== 'closed') {
+            for (const candidate of candidatesList) {
+              try {
+                await entry.pc.addIceCandidate(new RTCIceCandidate(candidate));
+              } catch {
+                // Ignore benign ICE candidates arriving after ICE restart
+              }
+            }
           }
         }
       } catch {
-        // Bỏ qua lỗi ICE/SDP lạc nhịp tạm thời
+        // Never allow malformed or raced signaling packets to throw unhandled errors
       }
     },
-    [currentUser.id, getOrCreatePeerConnection, sendSignal],
+    [
+      closePeer,
+      createPeerEntry,
+      ensureBidirectionalTransceivers,
+      flushPendingIce,
+      normalizedMyId,
+      sendSignal,
+    ],
   );
 
-  /**
-   * 1. Khởi tạo thiết bị Camera/Micro (Graceful Fallback) & gọi POST /join khi vào phòng.
-   */
-  useEffect(() => {
-    let active = true;
+  // ── Stop ALL Hardware Tracks & Close ALL Peer Connections ──
+  const stopAllHardwareAndPeers = useCallback(() => {
+    camStreamRef.current?.getTracks().forEach((t) => {
+      try {
+        t.stop();
+      } catch {
+        // ignore
+      }
+    });
+    camStreamRef.current = null;
 
-    async function bootstrapRoom() {
-      let initialCam = false;
-      let initialMic = false;
+    micStreamRef.current?.getTracks().forEach((t) => {
+      try {
+        t.stop();
+      } catch {
+        // ignore
+      }
+    });
+    micStreamRef.current = null;
 
-      if (typeof navigator !== 'undefined' && navigator.mediaDevices?.getUserMedia) {
+    screenStreamRef.current?.getTracks().forEach((t) => {
+      try {
+        t.stop();
+      } catch {
+        // ignore
+      }
+    });
+    screenStreamRef.current = null;
+
+    camOnRef.current = false;
+    micOnRef.current = false;
+    screenSharingRef.current = false;
+
+    setCamOn(false);
+    setMicOn(false);
+    setScreenSharing(false);
+    setLocalDisplayStream(null);
+    setLocalVideoTrackId(null);
+    setLocalAudioTrackId(null);
+
+    const peerIds = Array.from(peerMapRef.current.keys());
+    peerIds.forEach((pid) => closePeer(pid));
+    remoteStreamMapRef.current.clear();
+    pendingIceMapRef.current.clear();
+  }, [closePeer]);
+
+  // ── Acquire Local Hardware Safely (Respecting ?cam=off / ?mic=off & Secure Context) ──
+  const acquireInitialMedia = useCallback(async () => {
+    if (typeof window === 'undefined') return { cam: false, mic: false };
+
+    const params = new URLSearchParams(window.location.search);
+    const startCamOff = params.get('cam') === 'off';
+    const startMicOff = params.get('mic') === 'off';
+
+    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+      setSecureContextWarning(
+        'Trình duyệt chặn Camera/Micro vì trang đang mở qua kết nối không bảo mật (HTTP không phải localhost). Hãy mở bằng HTTPS hoặc http://localhost:3000.',
+      );
+      return { cam: false, mic: false };
+    }
+
+    setSecureContextWarning(null);
+    let acquiredCam = false;
+    let acquiredMic = false;
+
+    const wantVideo = !startCamOff;
+    const wantAudio = !startMicOff;
+
+    if (wantVideo && wantAudio) {
+      try {
+        const combined = await navigator.mediaDevices.getUserMedia({
+          video: buildVideoConstraints(),
+          audio: buildAudioConstraints(),
+        });
+        const vTracks = combined.getVideoTracks();
+        const aTracks = combined.getAudioTracks();
+        if (vTracks.length > 0) {
+          camStreamRef.current = new MediaStream(vTracks);
+          acquiredCam = true;
+        }
+        if (aTracks.length > 0) {
+          micStreamRef.current = new MediaStream(aTracks);
+          acquiredMic = true;
+        }
+      } catch {
+        // Thử tách riêng từng thiết bị để nếu máy chỉ có Micro (không có Webcam) vẫn nghe nói được bình thường
         try {
-          const stream = await navigator.mediaDevices.getUserMedia({
-            video: { width: { ideal: 1280 }, height: { ideal: 720 } },
-            audio: true,
-          });
-          if (!active) {
-            stream.getTracks().forEach((t) => t.stop());
-            return;
+          const vidStream = await navigator.mediaDevices.getUserMedia({ video: true });
+          if (vidStream.getVideoTracks().length > 0) {
+            camStreamRef.current = vidStream;
+            acquiredCam = true;
           }
-          camStreamRef.current = stream;
-          setLocalCameraStream(stream);
-          initialCam = stream.getVideoTracks().length > 0;
-          initialMic = stream.getAudioTracks().length > 0;
-          setCamOn(initialCam);
-          setMicOn(initialMic);
         } catch {
-          // Thử fallback chỉ micro
-          try {
-            const audioOnly = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-            if (!active) {
-              audioOnly.getTracks().forEach((t) => t.stop());
-              return;
-            }
-            camStreamRef.current = audioOnly;
-            setLocalCameraStream(audioOnly);
-            initialMic = audioOnly.getAudioTracks().length > 0;
-            setMicOn(initialMic);
-            showToast('Không phát hiện Camera. Bạn đã vào phòng với Micro & chế độ xem trực tiếp.');
-          } catch {
-            showToast(
-              'Thiết bị không có Camera/Micro hoặc chưa cấp quyền. Bạn vẫn có thể xem video, trình chiếu và nhắn tin bình thường.',
-            );
+          // Camera unavailable
+        }
+        try {
+          const audStream = await navigator.mediaDevices.getUserMedia({
+            audio: buildAudioConstraints(),
+          });
+          if (audStream.getAudioTracks().length > 0) {
+            micStreamRef.current = audStream;
+            acquiredMic = true;
+          }
+        } catch (audErr) {
+          if (!acquiredCam) {
+            setMediaNotice(classifyMediaErrorMessage(audErr, 'Camera và Micro'));
           }
         }
       }
+    } else {
+      if (wantVideo) {
+        try {
+          const vidStream = await navigator.mediaDevices.getUserMedia({
+            video: buildVideoConstraints(),
+          });
+          if (vidStream.getVideoTracks().length > 0) {
+            camStreamRef.current = vidStream;
+            acquiredCam = true;
+          }
+        } catch (err) {
+          setMediaNotice(classifyMediaErrorMessage(err, 'Camera'));
+        }
+      }
+      if (wantAudio) {
+        try {
+          const audStream = await navigator.mediaDevices.getUserMedia({
+            audio: buildAudioConstraints(),
+          });
+          if (audStream.getAudioTracks().length > 0) {
+            micStreamRef.current = audStream;
+            acquiredMic = true;
+          }
+        } catch (err) {
+          setMediaNotice(classifyMediaErrorMessage(err, 'Micro'));
+        }
+      }
+    }
 
-      if (!active) return;
+    camOnRef.current = acquiredCam;
+    micOnRef.current = acquiredMic;
+    setCamOn(acquiredCam);
+    setMicOn(acquiredMic);
+    rebuildLocalDisplayStream();
+    await refreshMediaDevices();
 
-      mediaStateRef.current = {
-        camOn: initialCam,
-        micOn: initialMic,
-        screenSharing: false,
-      };
+    return { cam: acquiredCam, mic: acquiredMic };
+  }, [rebuildLocalDisplayStream, refreshMediaDevices]);
 
+  // ── Bootstrap Room (POST /join NGAY LẬP TỨC song song với khởi tạo Camera/Micro để không bao giờ đứng phòng chờ thiết bị) ──
+  useEffect(() => {
+    // Hủy timer leave giả do React StrictMode double-mount gây ra
+    if (pendingUnmountLeaveTimerRef.current) {
+      clearTimeout(pendingUnmountLeaveTimerRef.current);
+      pendingUnmountLeaveTimerRef.current = null;
+    }
+
+    let cancelled = false;
+    let roomEnded = false;
+    hasCleanedUpRef.current = false;
+    hasExplicitlyExitedRef.current = false;
+    clientInstanceIdRef.current = createClientInstanceId();
+
+    const joinPromise = (async () => {
       try {
-        const res = await fetch(`/api/live-classes/${sessionId}/join`, {
+        const res = await fetch(`/api/live-classes/${initialSession.id}/join`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(mediaStateRef.current),
+          cache: 'no-store',
+          body: JSON.stringify({
+            camOn: camOnRef.current,
+            micOn: micOnRef.current,
+            screenSharing: false,
+            instanceId: clientInstanceIdRef.current,
+          }),
         });
-        const data = (await res.json().catch(() => ({}))) as {
-          status?: string;
-          participants?: LiveClassParticipantRecord[];
-        };
-        if (!active) return;
-        if (res.status === 410 || data.status === 'ended') {
-          setSessionStatus('ended');
+
+        if (cancelled) return;
+
+        if (res.status === 410) {
+          roomEnded = true;
           stopAllHardwareAndPeers();
+          setSessionStatus('ended');
+          setEndedNotice('Buổi học trực tuyến này đã kết thúc.');
           return;
         }
-        if (Array.isArray(data.participants)) {
+
+        const data = (await res.json().catch(() => null)) as {
+          participants?: LiveClassParticipantRecord[];
+        } | null;
+
+        if (data?.participants) {
           setParticipants(data.participants);
         }
       } catch {
-        // Sẽ tự đồng bộ ở nhịp polling kế tiếp
+        // Polling sẽ tự đồng bộ tiếp
       }
-    }
 
-    void bootstrapRoom();
+      if (!cancelled && !roomEnded) {
+        setIsRoomJoined(true);
+      }
+    })();
 
-    const handleBeforeUnload = () => {
-      if (hasCleanedUpRef.current) return;
+    const mediaPromise = (async () => {
+      const { cam, mic } = await acquireInitialMedia();
+      if (cancelled || roomEnded) {
+        stopAllHardwareAndPeers();
+        return;
+      }
+
+      // Đảm bảo POST /join đã hoàn tất trước khi phát broadcastMediaState để không bị join ghi đè camOn: false
+      await joinPromise;
+      if (cancelled || roomEnded) {
+        stopAllHardwareAndPeers();
+        return;
+      }
+
+      await syncAllOutgoingTracksToAllPeers();
+      broadcastMediaState({
+        camOn: cam,
+        micOn: mic,
+        screenSharing: false,
+      });
+    })();
+
+    void Promise.allSettled([joinPromise, mediaPromise]);
+
+    const handleDeviceChange = () => {
+      void refreshMediaDevices();
+    };
+    navigator.mediaDevices?.addEventListener?.('devicechange', handleDeviceChange);
+
+    const handlePageHide = () => {
+      if (hasExplicitlyExitedRef.current) return;
       hasCleanedUpRef.current = true;
-      stopAllHardwareAndPeers();
-      if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
-        navigator.sendBeacon(`/api/live-classes/${sessionId}/leave`, '{}');
+      try {
+        const payload = new Blob(
+          [JSON.stringify({ instanceId: clientInstanceIdRef.current })],
+          { type: 'application/json' },
+        );
+        navigator.sendBeacon?.(`/api/live-classes/${initialSession.id}/leave`, payload);
+      } catch {
+        // Ignore beacon errors
       }
+      stopAllHardwareAndPeers();
     };
 
-    window.addEventListener('pagehide', handleBeforeUnload);
-    window.addEventListener('beforeunload', handleBeforeUnload);
+    window.addEventListener('pagehide', handlePageHide);
 
     return () => {
-      active = false;
-      window.removeEventListener('pagehide', handleBeforeUnload);
-      window.removeEventListener('beforeunload', handleBeforeUnload);
-      if (!hasCleanedUpRef.current) {
-        hasCleanedUpRef.current = true;
-        stopAllHardwareAndPeers();
-        void fetch(`/api/live-classes/${sessionId}/leave`, {
-          method: 'POST',
-          keepalive: true,
-        }).catch(() => {});
+      cancelled = true;
+      hasCleanedUpRef.current = true;
+      setIsRoomJoined(false);
+      navigator.mediaDevices?.removeEventListener?.('devicechange', handleDeviceChange);
+      window.removeEventListener('pagehide', handlePageHide);
+      stopAllHardwareAndPeers();
+
+      // Chỉ gửi /leave khi điều hướng rời khỏi trang phòng học thật sự (tránh bắn /leave ở StrictMode remount)
+      const leavingInstanceId = clientInstanceIdRef.current;
+      if (!hasExplicitlyExitedRef.current) {
+        pendingUnmountLeaveTimerRef.current = setTimeout(() => {
+          pendingUnmountLeaveTimerRef.current = null;
+          if (
+            typeof window !== 'undefined' &&
+            window.location.pathname !== `/live/${initialSession.id}`
+          ) {
+            void fetch(`/api/live-classes/${initialSession.id}/leave`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ instanceId: leavingInstanceId }),
+              keepalive: true,
+            }).catch(() => {});
+          }
+        }, 180);
       }
     };
-  }, [sessionId, showToast, stopAllHardwareAndPeers]);
+  }, [
+    acquireInitialMedia,
+    broadcastMediaState,
+    initialSession.id,
+    refreshMediaDevices,
+    stopAllHardwareAndPeers,
+    syncAllOutgoingTracksToAllPeers,
+  ]);
 
-  /**
-   * 2. Vòng lặp đồng bộ Signaling WebRTC, Heartbeat, Trạng thái kết thúc phòng (~1.5s)
-   */
+  // ── Signaling & Presence Polling Loop (1000ms, In-Flight Lock, Starts ONLY after Bootstrap) ──
   useEffect(() => {
-    if (sessionStatus !== 'live') return;
+    if (!isRoomJoined || sessionStatus !== 'live') return;
     let active = true;
 
-    async function pollSignals() {
+    const pollSignals = async () => {
+      if (!active || hasCleanedUpRef.current || isPollingSignalsRef.current) return;
+      isPollingSignalsRef.current = true;
+
       try {
-        const res = await fetch(`/api/live-classes/${sessionId}/signal`, { cache: 'no-store' });
-        if (!res.ok || !active) return;
+        const res = await fetch(`/api/live-classes/${initialSession.id}/signal`, {
+          cache: 'no-store',
+        });
+        if (!res.ok || !active || hasCleanedUpRef.current) return;
+
         const data = (await res.json()) as {
-          status?: 'live' | 'ended';
-          participants?: LiveClassParticipantRecord[];
-          signals?: LiveClassSignalItem[];
+          status: 'live' | 'ended';
+          participants: LiveClassParticipantRecord[];
+          signals: LiveClassSignalItem[];
         };
 
-        if (!active) return;
+        if (!active || hasCleanedUpRef.current) return;
 
-        // Đồng bộ tự động ngắt ngay lập tức khi Giảng viên kết thúc buổi học!
         if (data.status === 'ended') {
-          setSessionStatus('ended');
+          hasExplicitlyExitedRef.current = true;
           hasCleanedUpRef.current = true;
           stopAllHardwareAndPeers();
-          if (!isTeacher) {
-            window.setTimeout(() => {
-              window.location.assign('/student/live-classes?ended=1');
-            }, 1800);
-          }
+          setSessionStatus('ended');
+          setEndedNotice(
+            isTeacher
+              ? 'Buổi học đã được kết thúc và lưu vào lịch sử điểm danh.'
+              : 'Giảng viên đã kết thúc buổi học trực tuyến. Hệ thống đang đưa bạn về danh sách lớp...',
+          );
+          setTimeout(() => {
+            router.push(isTeacher ? '/teacher/live-classes?tab=history' : '/student/live-classes');
+            router.refresh();
+          }, 1600);
           return;
         }
 
-        if (Array.isArray(data.participants)) {
-          const merged = data.participants.map((p) =>
-            p.userId === currentUser.id ? { ...p, mediaState: mediaStateRef.current } : p,
-          );
-          setParticipants(merged);
+        const onlineList = data.participants ?? [];
+        setParticipants(onlineList);
 
-          const onlinePeerIds = new Set(
-            merged.map((p) => p.userId).filter((uid) => uid !== currentUser.id),
-          );
-
-          // Đóng kết nối của các peer đã rời phòng
-          for (const [peerId, pc] of peerMapRef.current.entries()) {
-            if (!onlinePeerIds.has(peerId)) {
-              try {
-                pc.close();
-              } catch {
-                // ignore
-              }
-              peerMapRef.current.delete(peerId);
-              setRemoteStreams((prev) => {
-                if (!(peerId in prev)) return prev;
-                const copy = { ...prev };
-                delete copy[peerId];
-                return copy;
-              });
-            }
-          }
-
-          // Thiết lập kết nối WebRTC tới các peer online mới (ID nhỏ hơn chủ động gửi Offer để chống glare)
-          for (const peerId of onlinePeerIds) {
-            if (!peerMapRef.current.has(peerId)) {
-              const pc = getOrCreatePeerConnection(peerId);
-              if (currentUser.id < peerId) {
-                try {
-                  const offer = await pc.createOffer();
-                  await pc.setLocalDescription(offer);
-                  await sendSignal(peerId, 'offer', { sdp: pc.localDescription?.toJSON() });
-                } catch {
-                  // Sẽ thử lại khi nhận tín hiệu hoặc ở nhịp sau
-                }
-              }
-            }
+        // 1. Đóng các RTCPeerConnection của người đã rời phòng
+        const onlineIds = new Set(onlineList.map((p) => p.userId.toLowerCase()));
+        for (const existingPeerId of Array.from(peerMapRef.current.keys())) {
+          if (!onlineIds.has(existingPeerId)) {
+            closePeer(existingPeerId);
           }
         }
 
-        if (Array.isArray(data.signals) && data.signals.length > 0) {
-          for (const sig of data.signals) {
-            await handleIncomingSignal(sig);
+        // 2. Xử lý các tín hiệu WebRTC đến trước (offer / answer / ice)
+        const incomingSignals = data.signals ?? [];
+        for (const sig of incomingSignals) {
+          if (!active || hasCleanedUpRef.current) break;
+          await handleIncomingSignal(sig);
+        }
+
+        // 3. Đối soát từng thành viên online: phát hiện F5 reload (đổi instanceId) & khởi tạo Offer theo thứ tự định danh tất định
+        for (const p of onlineList) {
+          if (!active || hasCleanedUpRef.current) break;
+          const peerId = p.userId.toLowerCase();
+          if (peerId === normalizedMyId) continue;
+
+          const remoteInst = p.mediaState?.instanceId;
+          const existingEntry = peerMapRef.current.get(peerId);
+
+          if (
+            existingEntry &&
+            remoteInst &&
+            existingEntry.remoteInstanceId &&
+            existingEntry.remoteInstanceId !== remoteInst
+          ) {
+            // Peer vừa F5 reload -> đóng kết nối WebRTC cũ ngay để thiết lập lại kết nối mới 2 chiều
+            closePeer(peerId);
+          }
+
+          const latestEntry = peerMapRef.current.get(peerId);
+          if (!latestEntry) {
+            const isInitiator = normalizedMyId < peerId;
+            if (isInitiator) {
+              await sendOfferToPeer(peerId, { remoteInstanceId: remoteInst });
+            }
+          } else if (remoteInst && !latestEntry.remoteInstanceId) {
+            latestEntry.remoteInstanceId = remoteInst;
           }
         }
       } catch {
-        // Bỏ qua lỗi mạng thoáng qua
+        // Ignore transient poll errors
+      } finally {
+        isPollingSignalsRef.current = false;
       }
-    }
+    };
 
-    const timer = window.setInterval(() => {
-      void pollSignals();
-    }, 1500);
-    void pollSignals();
+    let timeoutHandle: ReturnType<typeof setTimeout> | null = null;
+
+    const scheduleNextPoll = () => {
+      if (!active || hasCleanedUpRef.current) return;
+      const peers = Array.from(peerMapRef.current.values());
+      const allPeersConnected =
+        peers.length > 0 &&
+        peers.every(
+          (e) =>
+            e.pc.iceConnectionState === 'connected' ||
+            e.pc.iceConnectionState === 'completed',
+        );
+      // Nhanh 1000ms khi đang bắt tay/khôi phục, 2000ms khi mọi peer đã ổn định để giảm tải SQL/CPU
+      const delayMs = allPeersConnected ? 2000 : 1000;
+      timeoutHandle = setTimeout(() => {
+        void runPollCycle();
+      }, delayMs);
+    };
+
+    const runPollCycle = async () => {
+      await pollSignals();
+      scheduleNextPoll();
+    };
+
+    void runPollCycle();
 
     return () => {
       active = false;
-      window.clearInterval(timer);
+      if (timeoutHandle) clearTimeout(timeoutHandle);
     };
   }, [
-    currentUser.id,
-    getOrCreatePeerConnection,
+    closePeer,
     handleIncomingSignal,
+    initialSession.id,
+    isRoomJoined,
     isTeacher,
-    sendSignal,
-    sessionId,
+    normalizedMyId,
+    router,
+    sendOfferToPeer,
     sessionStatus,
     stopAllHardwareAndPeers,
   ]);
 
-  /**
-   * 3. Vòng lặp đồng bộ Chat lớp học thời gian thực (~2s)
-   */
+  // ── Realtime Chat Polling Loop (2000ms, In-Flight Lock) ──
   useEffect(() => {
-    if (sessionStatus !== 'live') return;
+    if (!isRoomJoined || sessionStatus !== 'live') return;
     let active = true;
 
-    async function pollMessages() {
-      try {
-        const res = await fetch(`/api/live-classes/${sessionId}/messages`, { cache: 'no-store' });
-        if (!res.ok || !active) return;
-        const data = (await res.json()) as {
-          messages?: LiveClassChatMessage[];
-        };
-        if (!active || !Array.isArray(data.messages)) return;
+    const pollMessages = async () => {
+      if (!active || hasCleanedUpRef.current || isPollingMessagesRef.current) return;
+      isPollingMessagesRef.current = true;
 
-        let newlyArrivedFromOthers = 0;
-        for (const m of data.messages) {
-          if (!seenMessageIdsRef.current.has(m.id)) {
-            seenMessageIdsRef.current.add(m.id);
-            if (m.senderId !== currentUser.id) {
-              newlyArrivedFromOthers += 1;
+      try {
+        const res = await fetch(`/api/live-classes/${initialSession.id}/messages`, {
+          cache: 'no-store',
+        });
+        if (!res.ok || !active) return;
+
+        const data = (await res.json()) as { messages?: LiveClassChatMessage[] };
+        const incoming = data.messages ?? [];
+        let newlyAddedFromOthers = 0;
+
+        for (const msg of incoming) {
+          if (!knownMessageIdsRef.current.has(msg.id)) {
+            knownMessageIdsRef.current.add(msg.id);
+            if (msg.senderId.toLowerCase() !== normalizedMyId) {
+              newlyAddedFromOthers += 1;
             }
           }
         }
 
-        if (newlyArrivedFromOthers > 0 && sidePanelRef.current !== 'chat') {
-          setUnreadCount((c) => c + newlyArrivedFromOthers);
+        if (newlyAddedFromOthers > 0 && sidePanelRef.current !== 'chat') {
+          setUnreadChatCount((c) => c + newlyAddedFromOthers);
         }
 
-        setMessages(data.messages);
+        setMessages(incoming);
       } catch {
-        // ignore
+        // Ignore transient poll errors
+      } finally {
+        isPollingMessagesRef.current = false;
       }
-    }
+    };
 
-    const timer = window.setInterval(() => {
+    const timer = setInterval(() => {
       void pollMessages();
     }, 2000);
 
     return () => {
       active = false;
-      window.clearInterval(timer);
+      clearInterval(timer);
     };
-  }, [currentUser.id, sessionId, sessionStatus]);
+  }, [initialSession.id, isRoomJoined, normalizedMyId, sessionStatus]);
 
-  /**
-   * Điều khiển Micro (Bật/Tắt + xin lại quyền nếu ban đầu chưa có)
-   */
-  async function handleToggleMic() {
-    const existingAudio = camStreamRef.current?.getAudioTracks().find((t) => t.readyState === 'live');
-    if (existingAudio) {
-      const nextMic = !micOn;
-      existingAudio.enabled = nextMic;
-      setMicOn(nextMic);
-      broadcastMediaState({ camOn, micOn: nextMic, screenSharing });
-      return;
-    }
-
-    if (!navigator.mediaDevices?.getUserMedia) {
-      showToast('Trình duyệt không hỗ trợ truy cập Micro.');
-      return;
-    }
-
+  // ── Toggle Camera Dynamically (Works from Off->On, On->Off, and Never Touches Mic!) ──
+  const toggleCamera = useCallback(async () => {
+    if (isTogglingCam) return;
+    setIsTogglingCam(true);
     try {
-      const audioStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-      const audioTrack = audioStream.getAudioTracks()[0];
-      if (!audioTrack) return;
+      if (camOnRef.current) {
+        // Tắt Camera thật sự -> dừng track phần cứng (tắt đèn webcam) và thay track trên WebRTC bằng null (hoặc giữ screen track nếu đang trình chiếu)
+        camStreamRef.current?.getTracks().forEach((t) => {
+          try {
+            t.stop();
+          } catch {
+            // ignore
+          }
+        });
+        camStreamRef.current = null;
+        camOnRef.current = false;
+        setCamOn(false);
+        rebuildLocalDisplayStream();
 
-      if (camStreamRef.current) {
-        camStreamRef.current.addTrack(audioTrack);
-      } else {
-        camStreamRef.current = audioStream;
-      }
-      setLocalCameraStream(new MediaStream(camStreamRef.current.getTracks()));
-      setMicOn(true);
-      await syncOutgoingTrackToAllPeers('audio', audioTrack);
-      broadcastMediaState({ camOn, micOn: true, screenSharing });
-    } catch {
-      showToast('Không thể bật Micro (thiết bị chưa gắn micro hoặc bị từ chối quyền).');
-    }
-  }
-
-  /**
-   * Điều khiển Camera (Bật/Tắt + xin lại quyền nếu ban đầu chưa có)
-   */
-  async function handleToggleCamera() {
-    const existingVideo = camStreamRef.current?.getVideoTracks().find((t) => t.readyState === 'live');
-    if (existingVideo) {
-      const nextCam = !camOn;
-      existingVideo.enabled = nextCam;
-      setCamOn(nextCam);
-      broadcastMediaState({ camOn: nextCam, micOn, screenSharing });
-      return;
-    }
-
-    if (!navigator.mediaDevices?.getUserMedia) {
-      showToast('Trình duyệt không hỗ trợ truy cập Camera.');
-      return;
-    }
-
-    try {
-      const videoStream = await navigator.mediaDevices.getUserMedia({
-        video: { width: { ideal: 1280 }, height: { ideal: 720 } },
-        audio: false,
-      });
-      const videoTrack = videoStream.getVideoTracks()[0];
-      if (!videoTrack) return;
-
-      if (camStreamRef.current) {
-        camStreamRef.current.addTrack(videoTrack);
-      } else {
-        camStreamRef.current = videoStream;
-      }
-      setLocalCameraStream(new MediaStream(camStreamRef.current.getTracks()));
-      setCamOn(true);
-      if (!screenSharing) {
-        await syncOutgoingTrackToAllPeers('video', videoTrack);
-      }
-      broadcastMediaState({ camOn: true, micOn, screenSharing });
-    } catch {
-      showToast('Không thể bật Camera (thiết bị không có webcam hoặc chưa được cấp quyền).');
-    }
-  }
-
-  /**
-   * Dừng trình chiếu màn hình & trả lại track camera
-   */
-  const stopScreenShare = useCallback(async () => {
-    if (screenStreamRef.current) {
-      screenStreamRef.current.getTracks().forEach((t) => {
-        try {
-          t.stop();
-        } catch {
-          // ignore
+        if (!screenSharingRef.current) {
+          await syncOutgoingTrackToAllPeers('video', null);
         }
-      });
-      screenStreamRef.current = null;
+        broadcastMediaState({ camOn: false });
+      } else {
+        if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+          setMediaNotice(
+            'Không thể mở Camera trên kết nối HTTP không bảo mật. Vui lòng dùng HTTPS hoặc http://localhost:3000.',
+          );
+          return;
+        }
+
+        let vidStream: MediaStream;
+        try {
+          vidStream = await navigator.mediaDevices.getUserMedia({
+            video: buildVideoConstraints(selectedVideoDeviceIdRef.current || undefined),
+          });
+        } catch (err) {
+          if (
+            err instanceof Error &&
+            (err.name === 'OverconstrainedError' || err.name === 'NotFoundError')
+          ) {
+            vidStream = await navigator.mediaDevices.getUserMedia({ video: true });
+          } else {
+            throw err;
+          }
+        }
+
+        const newVideoTrack = vidStream.getVideoTracks()[0];
+        if (!newVideoTrack) {
+          setMediaNotice('Không lấy được luồng hình ảnh từ Camera.');
+          return;
+        }
+
+        camStreamRef.current = new MediaStream([newVideoTrack]);
+        camOnRef.current = true;
+        setCamOn(true);
+        rebuildLocalDisplayStream();
+
+        if (!screenSharingRef.current) {
+          await syncOutgoingTrackToAllPeers('video', newVideoTrack);
+        }
+        broadcastMediaState({ camOn: true });
+        void refreshMediaDevices();
+      }
+    } catch (err) {
+      setMediaNotice(classifyMediaErrorMessage(err, 'Camera'));
+    } finally {
+      setIsTogglingCam(false);
     }
-    setLocalScreenStream(null);
+  }, [
+    broadcastMediaState,
+    isTogglingCam,
+    rebuildLocalDisplayStream,
+    refreshMediaDevices,
+    syncOutgoingTrackToAllPeers,
+  ]);
+
+  // ── Toggle Microphone Dynamically (Supports Instant Mute & Late Permission Acquisition) ──
+  const toggleMic = useCallback(async () => {
+    if (isTogglingMic) return;
+    setIsTogglingMic(true);
+    try {
+      const existingTrack = micStreamRef.current
+        ?.getAudioTracks()
+        .find((t) => t.readyState === 'live');
+
+      if (micOnRef.current) {
+        if (existingTrack) {
+          existingTrack.enabled = false;
+        }
+        micOnRef.current = false;
+        setMicOn(false);
+        rebuildLocalDisplayStream();
+        broadcastMediaState({ micOn: false });
+      } else {
+        let trackToUse = existingTrack ?? null;
+        if (!trackToUse) {
+          if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+            setMediaNotice(
+              'Không thể mở Micro trên kết nối HTTP không bảo mật. Vui lòng dùng HTTPS hoặc http://localhost:3000.',
+            );
+            return;
+          }
+
+          let audStream: MediaStream;
+          try {
+            audStream = await navigator.mediaDevices.getUserMedia({
+              audio: buildAudioConstraints(selectedAudioDeviceIdRef.current || undefined),
+            });
+          } catch (err) {
+            if (
+              err instanceof Error &&
+              (err.name === 'OverconstrainedError' || err.name === 'NotFoundError')
+            ) {
+              audStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            } else {
+              throw err;
+            }
+          }
+
+          trackToUse = audStream.getAudioTracks()[0] ?? null;
+          if (!trackToUse) {
+            setMediaNotice('Không lấy được tín hiệu âm thanh từ Micro.');
+            return;
+          }
+          micStreamRef.current = new MediaStream([trackToUse]);
+          await refreshMediaDevices();
+        }
+
+        trackToUse.enabled = true;
+        micOnRef.current = true;
+        setMicOn(true);
+        rebuildLocalDisplayStream();
+        await syncOutgoingTrackToAllPeers('audio', trackToUse);
+        broadcastMediaState({ micOn: true });
+      }
+    } catch (err) {
+      setMediaNotice(classifyMediaErrorMessage(err, 'Micro'));
+    } finally {
+      setIsTogglingMic(false);
+    }
+  }, [
+    broadcastMediaState,
+    isTogglingMic,
+    rebuildLocalDisplayStream,
+    refreshMediaDevices,
+    syncOutgoingTrackToAllPeers,
+  ]);
+
+  // ── Switch Camera or Microphone Device Seamlessly ──
+  const handleSelectVideoDevice = useCallback(
+    async (deviceId: string) => {
+      selectedVideoDeviceIdRef.current = deviceId;
+      setSelectedVideoDeviceId(deviceId);
+      if (!camOnRef.current) return;
+
+      try {
+        const newStream = await navigator.mediaDevices.getUserMedia({
+          video: buildVideoConstraints(deviceId || undefined),
+        });
+        const newTrack = newStream.getVideoTracks()[0];
+        if (!newTrack) return;
+
+        camStreamRef.current?.getTracks().forEach((t) => t.stop());
+        camStreamRef.current = new MediaStream([newTrack]);
+        rebuildLocalDisplayStream();
+
+        if (!screenSharingRef.current) {
+          await syncOutgoingTrackToAllPeers('video', newTrack);
+        }
+      } catch (err) {
+        setMediaNotice(classifyMediaErrorMessage(err, 'Camera đã chọn'));
+      }
+    },
+    [rebuildLocalDisplayStream, syncOutgoingTrackToAllPeers],
+  );
+
+  const handleSelectAudioDevice = useCallback(
+    async (deviceId: string) => {
+      selectedAudioDeviceIdRef.current = deviceId;
+      setSelectedAudioDeviceId(deviceId);
+
+      try {
+        const newStream = await navigator.mediaDevices.getUserMedia({
+          audio: buildAudioConstraints(deviceId || undefined),
+        });
+        const newTrack = newStream.getAudioTracks()[0];
+        if (!newTrack) return;
+
+        newTrack.enabled = micOnRef.current;
+        micStreamRef.current?.getTracks().forEach((t) => t.stop());
+        micStreamRef.current = new MediaStream([newTrack]);
+        rebuildLocalDisplayStream();
+        await syncOutgoingTrackToAllPeers('audio', newTrack);
+      } catch (err) {
+        setMediaNotice(classifyMediaErrorMessage(err, 'Micro đã chọn'));
+      }
+    },
+    [rebuildLocalDisplayStream, syncOutgoingTrackToAllPeers],
+  );
+
+  // ── Screen Share (Start / Stop / Browser Native Stop Button Restoring Camera Without Breaking Mic) ──
+  const stopScreenShare = useCallback(async () => {
+    if (!screenSharingRef.current && !screenStreamRef.current) return;
+
+    screenStreamRef.current?.getTracks().forEach((t) => {
+      t.onended = null;
+      try {
+        t.stop();
+      } catch {
+        // ignore
+      }
+    });
+    screenStreamRef.current = null;
+    screenSharingRef.current = false;
     setScreenSharing(false);
 
-    const camTrack = camStreamRef.current?.getVideoTracks().find((t) => t.readyState === 'live') ?? null;
-    await syncOutgoingTrackToAllPeers('video', camTrack);
-    broadcastMediaState({
-      camOn: mediaStateRef.current.camOn,
-      micOn: mediaStateRef.current.micOn,
-      screenSharing: false,
-    });
-  }, [broadcastMediaState, syncOutgoingTrackToAllPeers]);
+    const restoredCamTrack = camOnRef.current
+      ? (camStreamRef.current?.getVideoTracks().find((t) => t.readyState === 'live') ?? null)
+      : null;
 
-  /**
-   * Bật / Tắt trình chiếu màn hình (Screen Share Spotlight)
-   */
-  async function handleToggleScreenShare() {
-    if (screenSharing) {
-      await stopScreenShare();
+    rebuildLocalDisplayStream();
+    await syncOutgoingTrackToAllPeers('video', restoredCamTrack);
+    broadcastMediaState({ screenSharing: false });
+  }, [broadcastMediaState, rebuildLocalDisplayStream, syncOutgoingTrackToAllPeers]);
+
+  const toggleScreenShare = useCallback(async () => {
+    if (isTogglingScreen) return;
+    if (screenSharingRef.current) {
+      setIsTogglingScreen(true);
+      try {
+        await stopScreenShare();
+      } finally {
+        setIsTogglingScreen(false);
+      }
       return;
     }
 
     if (!navigator.mediaDevices?.getDisplayMedia) {
-      showToast('Trình duyệt hiện tại không hỗ trợ tính năng trình chiếu màn hình.');
+      setMediaNotice('Trình duyệt hiện tại chưa hỗ trợ chia sẻ màn hình (getDisplayMedia).');
       return;
     }
 
+    setIsTogglingScreen(true);
     try {
-      let displayStream: MediaStream;
-      try {
-        displayStream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
-      } catch {
-        displayStream = await navigator.mediaDevices.getDisplayMedia({ video: true });
-      }
-
+      const displayStream = await navigator.mediaDevices.getDisplayMedia({
+        video: { frameRate: { ideal: 30 } },
+        audio: false,
+      });
       const screenTrack = displayStream.getVideoTracks()[0];
       if (!screenTrack) return;
+
+      screenStreamRef.current = displayStream;
+      screenSharingRef.current = true;
+      setScreenSharing(true);
+      setPinnedUserId(normalizedMyId);
 
       screenTrack.onended = () => {
         void stopScreenShare();
       };
 
-      screenStreamRef.current = displayStream;
-      setLocalScreenStream(displayStream);
-      setScreenSharing(true);
-
+      rebuildLocalDisplayStream();
       await syncOutgoingTrackToAllPeers('video', screenTrack);
-      broadcastMediaState({ camOn, micOn, screenSharing: true });
-    } catch {
-      showToast('Bạn đã hủy hoặc trình duyệt từ chối quyền trình chiếu màn hình.');
+      broadcastMediaState({ screenSharing: true });
+    } catch (err) {
+      const errName = err instanceof Error ? err.name : '';
+      if (errName !== 'NotAllowedError' && errName !== 'AbortError') {
+        setMediaNotice('Không thể chia sẻ màn hình. Vui lòng thử lại.');
+      }
+    } finally {
+      setIsTogglingScreen(false);
     }
-  }
+  }, [
+    broadcastMediaState,
+    isTogglingScreen,
+    normalizedMyId,
+    rebuildLocalDisplayStream,
+    stopScreenShare,
+    syncOutgoingTrackToAllPeers,
+  ]);
 
-  /**
-   * Gửi tin nhắn Chat trong phòng học
-   */
-  async function handleSendChat(e?: React.FormEvent) {
-    e?.preventDefault();
-    const trimmed = chatInput.trim();
-    if (!trimmed || isSendingChat || sessionStatus !== 'live') return;
+  // ── Send Chat Message ──
+  const handleSendChat = useCallback(
+    async (e: React.FormEvent) => {
+      e.preventDefault();
+      const trimmed = chatInput.trim();
+      if (!trimmed || isSendingChat) return;
 
-    setIsSendingChat(true);
-    setChatInput('');
+      setIsSendingChat(true);
+      try {
+        const res = await fetch(`/api/live-classes/${initialSession.id}/messages`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          cache: 'no-store',
+          body: JSON.stringify({ content: trimmed }),
+        });
+        if (!res.ok) return;
+
+        const data = (await res.json()) as { message?: LiveClassChatMessage };
+        if (data.message) {
+          knownMessageIdsRef.current.add(data.message.id);
+          setMessages((prev) =>
+            prev.some((m) => m.id === data.message!.id) ? prev : [...prev, data.message!],
+          );
+          setChatInput('');
+        }
+      } finally {
+        setIsSendingChat(false);
+      }
+    },
+    [chatInput, initialSession.id, isSendingChat],
+  );
+
+  // ── Leave Room / End Session ──
+  const handleLeaveRoom = useCallback(async () => {
+    if (isLeavingRoom) return;
+    setIsLeavingRoom(true);
+    hasExplicitlyExitedRef.current = true;
+    hasCleanedUpRef.current = true;
+    stopAllHardwareAndPeers();
+
     try {
-      const res = await fetch(`/api/live-classes/${sessionId}/messages`, {
+      await fetch(`/api/live-classes/${initialSession.id}/leave`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ content: trimmed }),
+        body: JSON.stringify({ instanceId: clientInstanceIdRef.current }),
       });
-      const data = (await res.json().catch(() => ({}))) as {
-        message?: LiveClassChatMessage;
-        error?: string;
-      };
-      if (!res.ok || !data.message) {
-        showToast(data.error || 'Không thể gửi tin nhắn.');
-        setChatInput(trimmed);
-        return;
-      }
-      seenMessageIdsRef.current.add(data.message.id);
-      setMessages((prev) =>
-        prev.some((m) => m.id === data.message!.id) ? prev : [...prev, data.message!],
+    } catch {
+      // Ignore network errors while exiting
+    }
+
+    router.push(isTeacher ? '/teacher/live-classes' : '/student/live-classes');
+    router.refresh();
+  }, [initialSession.id, isLeavingRoom, isTeacher, router, stopAllHardwareAndPeers]);
+
+  const handleConfirmEndSession = useCallback(async () => {
+    if (!isTeacher || isEndingSession) return;
+    setIsEndingSession(true);
+    hasExplicitlyExitedRef.current = true;
+    hasCleanedUpRef.current = true;
+    stopAllHardwareAndPeers();
+
+    try {
+      await fetch(`/api/live-classes/${initialSession.id}/end`, {
+        method: 'POST',
+      });
+    } catch {
+      // Ignore network errors
+    }
+
+    setConfirmEndOpen(false);
+    setSessionStatus('ended');
+    router.push('/teacher/live-classes?tab=history');
+    router.refresh();
+  }, [initialSession.id, isEndingSession, isTeacher, router, stopAllHardwareAndPeers]);
+
+  const handleCopyRoomCode = useCallback(async () => {
+    try {
+      await navigator.clipboard.writeText(initialSession.roomCode);
+      setCopiedCode(true);
+      setTimeout(() => setCopiedCode(false), 1800);
+    } catch {
+      // Ignore clipboard API failure
+    }
+  }, [initialSession.roomCode]);
+
+  // ── Build Normalized Tile Data for Local & All Online Remote Participants ──
+  type RoomTileItem = {
+    userId: string;
+    fullName: string;
+    subtitle: string | null;
+    role: LiveClassRole;
+    isLocal: boolean;
+    stream: MediaStream | null;
+    videoTrackId: string | null;
+    audioTrackId: string | null;
+    showVideo: boolean;
+    camOn: boolean;
+    micOn: boolean;
+    screenSharing: boolean;
+    connectionState: RTCIceConnectionState | 'idle';
+  };
+
+  const remoteParticipants = useMemo(
+    () => participants.filter((p) => p.userId.toLowerCase() !== normalizedMyId),
+    [normalizedMyId, participants],
+  );
+
+  const tiles = useMemo<RoomTileItem[]>(() => {
+    const localTile: RoomTileItem = {
+      userId: normalizedMyId,
+      fullName: currentUser.fullName,
+      subtitle: currentUser.studentCode,
+      role: currentUser.role,
+      isLocal: true,
+      stream: localDisplayStream,
+      videoTrackId: localVideoTrackId,
+      audioTrackId: localAudioTrackId,
+      showVideo: Boolean((camOn || screenSharing) && localVideoTrackId),
+      camOn,
+      micOn,
+      screenSharing,
+      connectionState: 'connected',
+    };
+
+    const remoteTiles: RoomTileItem[] = remoteParticipants.map((p) => {
+      const peerId = p.userId.toLowerCase();
+      const stream = remoteStreams[peerId] ?? null;
+      const liveVideoTrack =
+        stream?.getVideoTracks().find((t) => t.readyState === 'live') ?? null;
+      const liveAudioTrack =
+        stream?.getAudioTracks().find((t) => t.readyState === 'live') ?? null;
+
+      const serverState = p.mediaState;
+      const p2pOverride = remoteMediaOverrides[peerId];
+      const useP2pOverride = Boolean(
+        p2pOverride &&
+          (!serverState?.instanceId ||
+            !p2pOverride.instanceId ||
+            p2pOverride.instanceId === serverState.instanceId) &&
+          Date.now() - p2pOverride.updatedAt < 25_000,
       );
-    } catch {
-      showToast('Lỗi kết nối khi gửi tin nhắn.');
-      setChatInput(trimmed);
-    } finally {
-      setIsSendingChat(false);
-    }
-  }
+      const mediaState = useP2pOverride ? p2pOverride : serverState;
+      const remoteCamOn = mediaState ? Boolean(mediaState.camOn) : Boolean(liveVideoTrack && !liveVideoTrack.muted);
+      const remoteMicOn = mediaState ? Boolean(mediaState.micOn) : Boolean(liveAudioTrack && !liveAudioTrack.muted);
+      const remoteScreen = Boolean(mediaState?.screenSharing);
 
-  /**
-   * Rời phòng (Sinh viên hoặc Giảng viên rời tạm)
-   */
-  async function handleLeaveRoom() {
-    if (isLeaving) return;
-    setIsLeaving(true);
-    hasCleanedUpRef.current = true;
-    stopAllHardwareAndPeers();
-    try {
-      await fetch(`/api/live-classes/${sessionId}/leave`, { method: 'POST' });
-    } catch {
-      // ignore
-    }
-    window.location.assign(isTeacher ? '/teacher/live-classes' : '/student/live-classes');
-  }
+      const showVideo = mediaState
+        ? Boolean((remoteCamOn || remoteScreen) && liveVideoTrack)
+        : Boolean(liveVideoTrack && !liveVideoTrack.muted);
 
-  /**
-   * Giảng viên Kết thúc lớp học cho tất cả mọi người & chốt lịch sử điểm danh
-   */
-  async function handleConfirmEndClass() {
-    if (isEndingClass) return;
-    setIsEndingClass(true);
-    setShowEndConfirm(false);
-    hasCleanedUpRef.current = true;
-    stopAllHardwareAndPeers();
-
-    try {
-      const res = await fetch(`/api/live-classes/${sessionId}/end`, { method: 'POST' });
-      if (!res.ok) {
-        const data = (await res.json().catch(() => ({}))) as { error?: string };
-        showToast(data.error || 'Không thể kết thúc lớp học.');
-        setIsEndingClass(false);
-        return;
-      }
-      setSessionStatus('ended');
-      window.location.assign('/teacher/live-classes?tab=history');
-    } catch {
-      showToast('Lỗi kết nối khi kết thúc lớp học.');
-      setIsEndingClass(false);
-    }
-  }
-
-  function handleFullscreenSpotlight() {
-    const el = spotlightContainerRef.current;
-    if (!el) return;
-    if (document.fullscreenElement) {
-      void document.exitFullscreen().catch(() => {});
-    } else {
-      void el.requestFullscreen?.().catch(() => {});
-    }
-  }
-
-  // Xác định ai đang trình chiếu màn hình (nếu có -> kích hoạt chế độ Screen Share Spotlight)
-  const screenSharingParticipant = useMemo(() => {
-    if (screenSharing && localScreenStream) {
       return {
-        userId: currentUser.id,
-        fullName: `${currentUser.fullName} (Bạn)`,
-        stream: localScreenStream,
-        isLocal: true,
-      };
-    }
-    const remotePresenter = participants.find(
-      (p) => p.userId !== currentUser.id && p.mediaState?.screenSharing && remoteStreams[p.userId],
-    );
-    if (remotePresenter) {
-      return {
-        userId: remotePresenter.userId,
-        fullName: remotePresenter.fullName,
-        stream: remoteStreams[remotePresenter.userId],
+        userId: peerId,
+        fullName: p.fullName,
+        subtitle: p.studentCode,
+        role: p.role,
         isLocal: false,
+        stream,
+        videoTrackId: liveVideoTrack?.id ?? null,
+        audioTrackId: liveAudioTrack?.id ?? null,
+        showVideo,
+        camOn: remoteCamOn,
+        micOn: remoteMicOn,
+        screenSharing: remoteScreen,
+        connectionState: peerConnStates[peerId] ?? 'new',
       };
-    }
-    return null;
-  }, [currentUser.fullName, currentUser.id, localScreenStream, participants, remoteStreams, screenSharing]);
+    });
 
-  // Đảm bảo luôn có ít nhất ô của chính mình trong lưới video
-  const displayParticipants = useMemo(() => {
-    const hasSelf = participants.some((p) => p.userId === currentUser.id);
-    if (hasSelf) return participants;
-    return [
-      {
-        id: 'self-fallback',
-        userId: currentUser.id,
-        fullName: currentUser.fullName,
-        email: currentUser.email,
-        studentCode: currentUser.studentCode,
-        role: currentUser.role,
-        joinedAt: initialSession.startedAt,
-        leftAt: null,
-        lastHeartbeatAt: new Date().toISOString(),
-        durationSeconds: 0,
-        isOnline: true,
-        mediaState: { camOn, micOn, screenSharing },
-      },
-      ...participants,
-    ];
+    // Sắp xếp: Giảng viên luôn ưu tiên lên đầu, sau đó đến bản thân và các sinh viên khác
+    const all = [localTile, ...remoteTiles];
+    all.sort((a, b) => {
+      if (a.screenSharing !== b.screenSharing) return a.screenSharing ? -1 : 1;
+      if (a.role !== b.role) return a.role === 'teacher' ? -1 : 1;
+      if (a.isLocal !== b.isLocal) return a.isLocal ? -1 : 1;
+      return a.fullName.localeCompare(b.fullName, 'vi');
+    });
+    return all;
   }, [
     camOn,
-    currentUser.email,
     currentUser.fullName,
-    currentUser.id,
     currentUser.role,
     currentUser.studentCode,
-    initialSession.startedAt,
+    localAudioTrackId,
+    localDisplayStream,
+    localVideoTrackId,
     micOn,
-    participants,
+    normalizedMyId,
+    peerConnStates,
+    remoteMediaOverrides,
+    remoteParticipants,
+    remoteStreams,
     screenSharing,
   ]);
 
-  const gridColsClass = useMemo(() => {
-    const count = displayParticipants.length;
-    if (count <= 1) return 'grid-cols-1 max-w-4xl mx-auto';
-    if (count === 2) return 'grid-cols-1 md:grid-cols-2';
-    if (count <= 4) return 'grid-cols-1 sm:grid-cols-2';
-    return 'grid-cols-1 sm:grid-cols-2 xl:grid-cols-3';
-  }, [displayParticipants.length]);
+  // Spotlight priority: Pinned user -> Active screen sharer -> Teacher -> Remote peer -> Local
+  const spotlightTile = useMemo(() => {
+    if (pinnedUserId) {
+      const pinned = tiles.find((t) => t.userId === pinnedUserId);
+      if (pinned) return pinned;
+    }
+    const sharer = tiles.find((t) => t.screenSharing);
+    if (sharer) return sharer;
+    const remoteTeacher = tiles.find((t) => !t.isLocal && t.role === 'teacher');
+    if (remoteTeacher) return remoteTeacher;
+    const anyRemote = tiles.find((t) => !t.isLocal);
+    if (anyRemote) return anyRemote;
+    return tiles[0];
+  }, [pinnedUserId, tiles]);
+
+  const secondaryTiles = useMemo(
+    () => tiles.filter((t) => t.userId !== spotlightTile?.userId),
+    [spotlightTile?.userId, tiles],
+  );
+
+  const onlineTotalCount = Math.max(1, participants.length);
+
+  // ── Session Ended Overlay ──
+  if (sessionStatus === 'ended') {
+    return (
+      <div className="min-h-dvh flex items-center justify-center bg-[#070D18] text-white p-4">
+        <div className="max-w-md w-full rounded-2xl border border-slate-800 bg-[#0F1B2E] p-6 text-center space-y-4 shadow-2xl">
+          <span className="mx-auto grid size-14 place-items-center rounded-2xl bg-amber-500/15 text-amber-400">
+            <VideoOff className="size-7" />
+          </span>
+          <h1 className="text-lg font-bold">Buổi học trực tuyến đã kết thúc</h1>
+          <p className="text-sm text-slate-300 leading-relaxed">
+            {endedNotice || 'Buổi học đã khép lại và toàn bộ dữ liệu điểm danh đã được lưu vào hệ thống.'}
+          </p>
+          <Button
+            type="button"
+            onClick={() => {
+              router.push(isTeacher ? '/teacher/live-classes?tab=history' : '/student/live-classes');
+              router.refresh();
+            }}
+            className="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold cursor-pointer"
+          >
+            {isTeacher ? 'Xem lịch sử & điểm danh' : 'Quay lại danh sách lớp học'}
+          </Button>
+        </div>
+      </div>
+    );
+  }
 
   return (
-    <div className="flex h-dvh w-full max-w-full flex-col overflow-hidden bg-slate-100 dark:bg-[#060B14] text-slate-900 dark:text-white">
-      {/* ── 1. TOP HEADER BAR ── */}
-      <header className="flex items-center justify-between gap-2 sm:gap-4 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0B1628] px-3 sm:px-5 py-2.5 shrink-0 z-20">
+    <div className="flex h-dvh w-full max-w-full flex-col overflow-hidden bg-[#070D18] text-white">
+      {/* ── TẦNG PHÁT ÂM THANH ĐỘC LẬP CHO MỌI PEER TỪ XA (KHÔNG BAO GIỜ UNMOUNT KHI TẮT CAM / ĐỔI LAYOUT) ── */}
+      <div aria-hidden="true" className="sr-only">
+        {remoteParticipants.map((p) => {
+          const peerId = p.userId.toLowerCase();
+          const stream = remoteStreams[peerId] ?? null;
+          const audioTrack =
+            stream?.getAudioTracks().find((t) => t.readyState === 'live') ?? null;
+          return (
+            <RemoteAudioPlayer
+              key={peerId}
+              peerId={peerId}
+              peerName={p.fullName}
+              stream={stream}
+              audioTrackId={audioTrack?.id ?? null}
+              playbackNonce={playbackNonce}
+              onAutoplayBlocked={handleAutoplayBlocked}
+              registerMediaEl={registerMediaEl}
+            />
+          );
+        })}
+      </div>
+
+      {/* ── TOPBAR PHÒNG HỌC ── */}
+      <header className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-800/90 bg-[#0B1628]/95 px-3 sm:px-5 py-2.5 backdrop-blur">
         <div className="flex items-center gap-2.5 min-w-0">
-          <Badge className="gap-1.5 bg-rose-600 text-white border-0 font-bold text-[11px] px-2.5 py-0.5 shrink-0">
-            <span className="size-2 rounded-full bg-white animate-ping" />
+          <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-rose-600 px-2.5 py-1 text-[11px] font-bold tracking-wide text-white shadow-xs">
+            <Radio className="size-3 animate-pulse" />
             <span>LIVE</span>
-          </Badge>
+          </span>
+
           <div className="min-w-0">
-            <h1 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white truncate">
+            <h1 className="truncate text-sm sm:text-base font-bold text-white leading-tight">
               {initialSession.title}
             </h1>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate hidden sm:block">
-              {initialSession.className || 'Lớp học trực tuyến mở chung'} · Mã phòng:{' '}
-              <span className="font-mono font-semibold">{initialSession.roomCode}</span>
-            </p>
+            <div className="flex items-center gap-2 text-[11px] text-slate-400">
+              <span className="truncate max-w-[140px] sm:max-w-[260px]">
+                {initialSession.className || 'Mở chung tất cả sinh viên'}
+              </span>
+              <span className="hidden sm:inline text-slate-600">•</span>
+              <button
+                type="button"
+                onClick={() => void handleCopyRoomCode()}
+                title="Sao chép mã phòng"
+                className="hidden sm:inline-flex items-center gap-1 font-mono text-slate-300 hover:text-white cursor-pointer"
+              >
+                <span>{initialSession.roomCode}</span>
+                {copiedCode ? (
+                  <Check className="size-3 text-emerald-400" />
+                ) : (
+                  <Copy className="size-3" />
+                )}
+              </button>
+            </div>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-          <div
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#111C2D] px-2.5 py-1 text-xs font-mono font-bold text-slate-800 dark:text-slate-100 tabular-nums"
-            title="Thời lượng buổi học"
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+          <span
+            suppressHydrationWarning
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700/80 bg-slate-900/80 px-2.5 py-1.5 font-mono text-xs font-semibold text-slate-200 tabular-nums"
           >
-            <Clock3 className="size-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
-            <span suppressHydrationWarning>{formatClockTimer(elapsedSeconds)}</span>
-          </div>
+            <Clock3 className="size-3.5 text-blue-400" />
+            <span>{formatClockTimer(elapsedSeconds)}</span>
+          </span>
 
           <button
             type="button"
-            onClick={() => setSidePanel((cur) => (cur === 'participants' ? 'none' : 'participants'))}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#111C2D] px-2.5 py-1 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
-            title="Xem danh sách người đang trong phòng"
+            onClick={() => setLayoutMode((m) => (m === 'spotlight' ? 'grid' : 'spotlight'))}
+            title={layoutMode === 'spotlight' ? 'Chuyển sang dạng Lưới' : 'Chuyển sang Spotlight'}
+            aria-label={layoutMode === 'spotlight' ? 'Chuyển sang dạng Lưới' : 'Chuyển sang Spotlight'}
+            className="hidden sm:inline-flex items-center gap-1.5 rounded-lg border border-slate-700/80 bg-slate-900/80 px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800 cursor-pointer transition"
           >
-            <Users className="size-3.5 text-emerald-600 dark:text-emerald-400" />
-            <span>{displayParticipants.length}</span>
+            {layoutMode === 'spotlight' ? (
+              <>
+                <LayoutGrid className="size-3.5 text-blue-400" />
+                <span>Lưới</span>
+              </>
+            ) : (
+              <>
+                <SquareSplitHorizontal className="size-3.5 text-blue-400" />
+                <span>Spotlight</span>
+              </>
+            )}
           </button>
 
-          <ThemeToggle />
+          <button
+            type="button"
+            onClick={() => setSidePanel((p) => (p === 'participants' ? 'none' : 'participants'))}
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
+              sidePanel === 'participants'
+                ? 'border-blue-500 bg-blue-600 text-white'
+                : 'border-slate-700/80 bg-slate-900/80 text-slate-200 hover:bg-slate-800'
+            }`}
+          >
+            <Users className="size-3.5" />
+            <span className="tabular-nums">{onlineTotalCount}</span>
+          </button>
         </div>
       </header>
 
-      {/* Toast thông báo nhẹ nhàng khi thiếu webcam/mic hoặc hủy share */}
-      {toastMessage && (
-        <div className="mx-3 sm:mx-5 mt-2 flex items-center justify-between gap-2 rounded-xl border border-amber-300 dark:border-amber-700/70 bg-amber-50 dark:bg-amber-950/70 px-3.5 py-2 text-xs text-amber-900 dark:text-amber-200 shrink-0 shadow-xs">
+      {/* ── THANH CẢNH BÁO TỰ PHÁT ÂM THANH / HTTPS / THIẾT BỊ ── */}
+      {audioAutoplayBlocked && (
+        <div className="flex shrink-0 flex-wrap items-center justify-center gap-3 border-b border-amber-500/40 bg-amber-500/20 px-4 py-2 text-xs sm:text-sm text-amber-100">
+          <span className="inline-flex items-center gap-1.5 font-medium">
+            <Volume2 className="size-4 text-amber-300 shrink-0" />
+            <span>Trình duyệt đang tạm chặn tự phát âm thanh lớp học.</span>
+          </span>
+          <button
+            type="button"
+            onClick={handleUnlockAudio}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 px-3 py-1 text-xs font-bold text-slate-950 shadow-sm cursor-pointer transition"
+          >
+            <Volume2 className="size-3.5" />
+            <span>Bấm để bật âm thanh lớp học</span>
+          </button>
+        </div>
+      )}
+
+      {secureContextWarning && (
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-rose-500/40 bg-rose-950/75 px-4 py-2 text-xs text-rose-100">
           <div className="flex items-center gap-2 min-w-0">
-            <AlertCircle className="size-4 shrink-0 text-amber-600 dark:text-amber-400" />
-            <span className="break-words">{toastMessage}</span>
+            <ShieldAlert className="size-4 shrink-0 text-rose-400" />
+            <span className="leading-snug">{secureContextWarning}</span>
           </div>
           <button
             type="button"
-            onClick={() => setToastMessage('')}
-            className="text-amber-700 dark:text-amber-300 hover:opacity-75 cursor-pointer shrink-0"
-            aria-label="Đóng thông báo"
+            onClick={() => setSecureContextWarning(null)}
+            aria-label="Đóng cảnh báo"
+            className="shrink-0 rounded p-1 text-rose-300 hover:bg-rose-900/60 cursor-pointer"
           >
             <X className="size-3.5" />
           </button>
         </div>
       )}
 
-      {/* ── 2. MAIN WORKSPACE (VIDEO STAGE + SIDE PANEL) ── */}
-      <div className="relative flex flex-1 min-h-0 overflow-hidden">
-        {/* Khu vực Video & Trình chiếu */}
-        <main className="flex-1 min-w-0 min-h-0 flex flex-col p-3 sm:p-4 overflow-y-auto">
-          {screenSharingParticipant ? (
-            /* CHẾ ĐỘ SPOTLIGHT TRÌNH CHIẾU MÀN HÌNH */
-            <div className="flex flex-1 min-h-0 flex-col gap-3">
-              <div
-                ref={spotlightContainerRef}
-                className="relative flex-1 min-h-[260px] rounded-2xl border border-blue-500/40 bg-slate-950 overflow-hidden shadow-lg flex items-center justify-center"
-              >
-                <MediaVideoElement
-                  stream={screenSharingParticipant.stream}
-                  muted={screenSharingParticipant.isLocal}
-                  objectContain
-                  className="size-full"
-                />
-                <div className="absolute top-3 left-3 flex items-center gap-2 rounded-xl bg-slate-950/80 backdrop-blur px-3 py-1.5 text-xs font-semibold text-white">
-                  <MonitorUp className="size-3.5 text-blue-400" />
-                  <span>{screenSharingParticipant.fullName} đang trình chiếu màn hình</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleFullscreenSpotlight}
-                  className="absolute top-3 right-3 inline-flex items-center gap-1.5 rounded-xl bg-slate-950/80 hover:bg-slate-900 backdrop-blur px-3 py-1.5 text-xs font-semibold text-white transition cursor-pointer"
-                  title="Phóng to toàn màn hình"
-                >
-                  <Maximize2 className="size-3.5" />
-                  <span className="hidden sm:inline">Toàn màn hình</span>
-                </button>
-              </div>
+      {mediaNotice && (
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-blue-500/30 bg-blue-950/70 px-4 py-2 text-xs text-blue-100">
+          <div className="flex items-center gap-2 min-w-0">
+            <AlertTriangle className="size-4 shrink-0 text-amber-400" />
+            <span className="leading-snug">{mediaNotice}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setMediaNotice(null)}
+            aria-label="Đóng thông báo"
+            className="shrink-0 rounded p-1 text-blue-200 hover:bg-blue-900/60 cursor-pointer"
+          >
+            <X className="size-3.5" />
+          </button>
+        </div>
+      )}
 
-              {/* Dải camera thu gọn */}
-              <div className="flex items-center gap-2.5 overflow-x-auto pb-1 shrink-0 no-scrollbar">
-                {displayParticipants.map((p) => {
-                  const isLocal = p.userId === currentUser.id;
-                  const stream = isLocal ? localCameraStream : remoteStreams[p.userId] ?? null;
-                  const mState = isLocal
-                    ? { camOn, micOn, screenSharing }
-                    : p.mediaState ?? { camOn: false, micOn: false, screenSharing: false };
-                  return (
-                    <ParticipantTile
-                      key={p.userId}
-                      name={p.fullName}
-                      role={p.role}
-                      studentCode={p.studentCode}
-                      isLocal={isLocal}
-                      stream={stream}
-                      mediaState={mState}
-                      compact
-                    />
-                  );
-                })}
-              </div>
+      {/* ── KHU VỰC SÂN KHẤU VIDEO + BẢNG CHAT / THÀNH VIÊN ── */}
+      <div className="relative flex flex-1 min-h-0 min-w-0 overflow-hidden">
+        {/* Sân khấu Video chính */}
+        <main className="flex-1 min-h-0 min-w-0 p-2.5 sm:p-4 overflow-hidden">
+          {layoutMode === 'grid' || tiles.length <= 1 ? (
+            <div
+              className={`grid h-full w-full min-w-0 gap-2.5 sm:gap-3 ${
+                tiles.length === 1
+                  ? 'grid-cols-1'
+                  : tiles.length === 2
+                    ? 'grid-cols-1 md:grid-cols-2'
+                    : tiles.length <= 4
+                      ? 'grid-cols-1 sm:grid-cols-2'
+                      : 'grid-cols-2 lg:grid-cols-3'
+              }`}
+            >
+              {tiles.map((tile) => (
+                <div key={tile.userId} className="min-h-0 min-w-0 h-full">
+                  <VideoTile
+                    tileKey={tile.userId}
+                    stream={tile.stream}
+                    videoTrackId={tile.videoTrackId}
+                    audioTrackId={tile.audioTrackId}
+                    showVideo={tile.showVideo}
+                    isLocal={tile.isLocal}
+                    mirror={tile.isLocal && !tile.screenSharing}
+                    objectFit={tile.screenSharing ? 'contain' : 'cover'}
+                    name={tile.fullName}
+                    subtitle={tile.subtitle}
+                    role={tile.role}
+                    camOn={tile.camOn}
+                    micOn={tile.micOn}
+                    screenSharing={tile.screenSharing}
+                    connectionState={tile.connectionState}
+                    isPinned={pinnedUserId === tile.userId}
+                    onTogglePin={() => {
+                      setPinnedUserId((prev) => (prev === tile.userId ? null : tile.userId));
+                      setLayoutMode('spotlight');
+                    }}
+                    playbackNonce={playbackNonce}
+                    onAutoplayBlocked={handleAutoplayBlocked}
+                    registerMediaEl={registerMediaEl}
+                  />
+                </div>
+              ))}
             </div>
           ) : (
-            /* LƯỚI VIDEO TỰ CO GIÃN (RESPONSIVE VIDEO GRID) */
-            <div className={`grid flex-1 min-h-0 w-full gap-3 auto-rows-fr ${gridColsClass}`}>
-              {displayParticipants.map((p) => {
-                const isLocal = p.userId === currentUser.id;
-                const stream = isLocal ? localCameraStream : remoteStreams[p.userId] ?? null;
-                const mState = isLocal
-                  ? { camOn, micOn, screenSharing }
-                  : p.mediaState ?? { camOn: false, micOn: false, screenSharing: false };
-                return (
-                  <ParticipantTile
-                    key={p.userId}
-                    name={p.fullName}
-                    role={p.role}
-                    studentCode={p.studentCode}
-                    isLocal={isLocal}
-                    stream={stream}
-                    mediaState={mState}
+            <div className="flex h-full w-full min-h-0 min-w-0 flex-col lg:flex-row gap-2.5 sm:gap-3">
+              {/* Khung Spotlight chính */}
+              {spotlightTile && (
+                <div className="flex-1 min-h-0 min-w-0">
+                  <VideoTile
+                    tileKey={spotlightTile.userId}
+                    stream={spotlightTile.stream}
+                    videoTrackId={spotlightTile.videoTrackId}
+                    audioTrackId={spotlightTile.audioTrackId}
+                    showVideo={spotlightTile.showVideo}
+                    isLocal={spotlightTile.isLocal}
+                    mirror={spotlightTile.isLocal && !spotlightTile.screenSharing}
+                    objectFit={spotlightTile.screenSharing ? 'contain' : 'cover'}
+                    name={spotlightTile.fullName}
+                    subtitle={spotlightTile.subtitle}
+                    role={spotlightTile.role}
+                    camOn={spotlightTile.camOn}
+                    micOn={spotlightTile.micOn}
+                    screenSharing={spotlightTile.screenSharing}
+                    connectionState={spotlightTile.connectionState}
+                    isPinned={pinnedUserId === spotlightTile.userId}
+                    onTogglePin={() =>
+                      setPinnedUserId((prev) =>
+                        prev === spotlightTile.userId ? null : spotlightTile.userId,
+                      )
+                    }
+                    playbackNonce={playbackNonce}
+                    onAutoplayBlocked={handleAutoplayBlocked}
+                    registerMediaEl={registerMediaEl}
                   />
-                );
-              })}
+                </div>
+              )}
+
+              {/* Dải ảnh thu nhỏ các thành viên còn lại */}
+              {secondaryTiles.length > 0 && (
+                <div className="flex shrink-0 flex-row lg:flex-col gap-2 overflow-x-auto lg:overflow-y-auto lg:overflow-x-hidden lg:w-64 xl:w-72 pb-0.5 lg:pb-0">
+                  {secondaryTiles.map((tile) => (
+                    <div
+                      key={tile.userId}
+                      className="h-28 w-44 sm:h-32 sm:w-48 lg:h-40 lg:w-full shrink-0"
+                    >
+                      <VideoTile
+                        tileKey={tile.userId}
+                        stream={tile.stream}
+                        videoTrackId={tile.videoTrackId}
+                        audioTrackId={tile.audioTrackId}
+                        showVideo={tile.showVideo}
+                        isLocal={tile.isLocal}
+                        mirror={tile.isLocal && !tile.screenSharing}
+                        objectFit={tile.screenSharing ? 'contain' : 'cover'}
+                        name={tile.fullName}
+                        subtitle={tile.subtitle}
+                        role={tile.role}
+                        camOn={tile.camOn}
+                        micOn={tile.micOn}
+                        screenSharing={tile.screenSharing}
+                        connectionState={tile.connectionState}
+                        isPinned={pinnedUserId === tile.userId}
+                        onTogglePin={() =>
+                          setPinnedUserId((prev) => (prev === tile.userId ? null : tile.userId))
+                        }
+                        compact
+                        playbackNonce={playbackNonce}
+                        onAutoplayBlocked={handleAutoplayBlocked}
+                        registerMediaEl={registerMediaEl}
+                      />
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
         </main>
 
-        {/* ── SIDE PANEL (CHAT LỚP / DANH SÁCH NGƯỜI TRONG PHÒNG) ── */}
+        {/* ── NGĂN KÉO PHẢI: CHAT TRONG LỚP / DANH SÁCH THÀNH VIÊN ── */}
         {sidePanel !== 'none' && (
-          <>
-            {/* Backdrop cho Mobile Drawer */}
-            <button
-              type="button"
-              aria-label="Đóng bảng phụ"
-              onClick={() => setSidePanel('none')}
-              className="fixed inset-0 z-30 bg-slate-950/50 backdrop-blur-xs lg:hidden"
-            />
-            <aside className="fixed inset-y-0 right-0 z-40 flex w-[calc(100vw-2rem)] max-w-sm flex-col border-l border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0B1628] shadow-2xl lg:static lg:z-auto lg:w-80 xl:w-96 lg:shadow-none shrink-0">
-              {/* Header chuyển giữa Chat & Thành viên */}
-              <div className="flex items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 px-3 py-2.5 shrink-0">
-                <div className="inline-flex items-center gap-1 rounded-xl bg-slate-100 dark:bg-[#111C2D] p-1">
-                  <button
-                    type="button"
-                    onClick={() => setSidePanel('chat')}
-                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
-                      sidePanel === 'chat'
-                        ? 'bg-blue-600 text-white shadow-xs'
-                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                    }`}
-                  >
-                    <MessageSquare className="size-3.5" />
-                    <span>Trò chuyện</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSidePanel('participants')}
-                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
-                      sidePanel === 'participants'
-                        ? 'bg-blue-600 text-white shadow-xs'
-                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                    }`}
-                  >
-                    <Users className="size-3.5" />
-                    <span>Thành viên ({displayParticipants.length})</span>
-                  </button>
+          <aside className="fixed inset-y-0 right-0 z-40 flex w-[min(100vw,360px)] flex-col border-l border-slate-800 bg-[#0B1628] shadow-2xl lg:static lg:z-auto lg:w-80 xl:w-96 lg:shadow-none">
+            <div className="flex items-center justify-between gap-2 border-b border-slate-800 px-4 py-3">
+              <div className="flex items-center gap-2 font-bold text-sm text-white">
+                {sidePanel === 'chat' ? (
+                  <>
+                    <MessageSquare className="size-4 text-blue-400" />
+                    <span>Trò chuyện lớp học</span>
+                  </>
+                ) : (
+                  <>
+                    <Users className="size-4 text-blue-400" />
+                    <span>Thành viên ({onlineTotalCount})</span>
+                  </>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setSidePanel('none')}
+                aria-label="Đóng bảng phụ"
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white cursor-pointer"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+
+            {sidePanel === 'chat' ? (
+              <>
+                <div className="flex-1 min-h-0 overflow-y-auto px-3.5 py-3 space-y-2.5">
+                  {messages.length === 0 ? (
+                    <div className="flex h-full flex-col items-center justify-center text-center px-4 py-8 text-slate-400">
+                      <MessageSquare className="size-8 opacity-40 mb-2" />
+                      <p className="text-xs font-medium text-slate-300">Chưa có tin nhắn nào</p>
+                      <p className="text-[11px] mt-1">
+                        Gửi câu hỏi hoặc trao đổi trực tiếp với lớp học tại đây.
+                      </p>
+                    </div>
+                  ) : (
+                    messages.map((msg) => {
+                      const isMine = msg.senderId.toLowerCase() === normalizedMyId;
+                      return (
+                        <div
+                          key={msg.id}
+                          className={`flex flex-col ${isMine ? 'items-end' : 'items-start'}`}
+                        >
+                          <div className="mb-0.5 flex items-center gap-1.5 text-[11px] text-slate-400 px-1">
+                            <span className="font-semibold text-slate-300">
+                              {isMine ? 'Bạn' : msg.senderName}
+                            </span>
+                            {msg.senderRole === 'teacher' && (
+                              <span className="rounded bg-blue-600/30 px-1.5 py-0.2 text-[9px] font-bold text-blue-300">
+                                GV
+                              </span>
+                            )}
+                            <span>{formatTimeOnlyVi(msg.createdAt)}</span>
+                          </div>
+                          <div
+                            className={`max-w-[85%] rounded-2xl px-3 py-2 text-xs sm:text-sm leading-relaxed break-words ${
+                              isMine
+                                ? 'rounded-tr-sm bg-blue-600 text-white'
+                                : 'rounded-tl-sm bg-slate-800/90 text-slate-100 border border-slate-700/70'
+                            }`}
+                          >
+                            {msg.content}
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                  <div ref={chatBottomRef} />
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => setSidePanel('none')}
-                  aria-label="Đóng bảng phụ"
-                  className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                <form
+                  onSubmit={(e) => void handleSendChat(e)}
+                  className="flex shrink-0 items-center gap-2 border-t border-slate-800 p-3 bg-[#08101E]"
                 >
-                  <X className="size-4" />
-                </button>
-              </div>
-
-              {sidePanel === 'chat' ? (
-                /* KHUNG CHAT THỜI GIAN THỰC */
-                <div className="flex flex-1 min-h-0 flex-col">
-                  <div className="flex-1 min-h-0 overflow-y-auto p-3.5 space-y-3">
-                    {messages.length === 0 ? (
-                      <div className="flex h-full flex-col items-center justify-center text-center px-4 py-8 text-slate-500 dark:text-slate-400">
-                        <MessageSquare className="size-8 opacity-40" />
-                        <p className="mt-2 text-xs font-semibold">Chưa có tin nhắn nào</p>
-                        <p className="mt-1 text-[11px]">
-                          Hãy gửi lời chào hoặc đặt câu hỏi trao đổi cùng cả lớp!
+                  <Input
+                    value={chatInput}
+                    onChange={(e) => setChatInput(e.target.value)}
+                    placeholder="Nhập tin nhắn trao đổi..."
+                    maxLength={1000}
+                    className="h-9 flex-1 bg-slate-900 border-slate-700 text-sm text-white placeholder:text-slate-400"
+                  />
+                  <Button
+                    type="submit"
+                    size="sm"
+                    disabled={!chatInput.trim() || isSendingChat}
+                    aria-label="Gửi tin nhắn"
+                    className="h-9 w-9 p-0 shrink-0 bg-blue-600 hover:bg-blue-700 text-white cursor-pointer"
+                  >
+                    {isSendingChat ? (
+                      <LoaderCircle className="size-4 animate-spin" />
+                    ) : (
+                      <Send className="size-4" />
+                    )}
+                  </Button>
+                </form>
+              </>
+            ) : (
+              <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-2">
+                {tiles.map((t) => (
+                  <div
+                    key={t.userId}
+                    className="flex items-center justify-between gap-2.5 rounded-xl border border-slate-800 bg-slate-900/70 px-3 py-2.5"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span
+                        className={`grid size-9 shrink-0 place-items-center rounded-full text-xs font-bold text-white ${
+                          t.role === 'teacher' ? 'bg-blue-600' : 'bg-slate-700'
+                        }`}
+                      >
+                        {getInitials(t.fullName)}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="truncate text-xs sm:text-sm font-semibold text-white">
+                          {t.fullName}
+                          {t.isLocal ? ' (Bạn)' : ''}
+                        </p>
+                        <p className="truncate text-[11px] text-slate-400">
+                          {t.role === 'teacher'
+                            ? 'Giảng viên'
+                            : t.subtitle
+                              ? `Sinh viên · ${t.subtitle}`
+                              : 'Sinh viên'}
                         </p>
                       </div>
-                    ) : (
-                      messages.map((msg) => {
-                        const isMine = msg.senderId === currentUser.id;
-                        return (
-                          <div
-                            key={msg.id}
-                            className={`flex flex-col ${isMine ? 'items-end' : 'items-start'}`}
-                          >
-                            <div className="flex items-center gap-1.5 mb-1 px-1">
-                              <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200">
-                                {isMine ? 'Bạn' : msg.senderName}
-                              </span>
-                              {msg.senderRole === 'teacher' && (
-                                <span className="rounded bg-amber-400/90 px-1.5 py-0.2 text-[10px] font-bold text-slate-950">
-                                  Giảng viên
-                                </span>
-                              )}
-                              <span className="text-[10px] text-slate-400">
-                                {formatTimeOnlyVi(msg.createdAt)}
-                              </span>
-                            </div>
-                            <div
-                              className={`max-w-[88%] rounded-2xl px-3.5 py-2 text-xs sm:text-sm leading-relaxed break-words whitespace-pre-wrap ${
-                                isMine
-                                  ? 'rounded-tr-xs bg-blue-600 text-white'
-                                  : 'rounded-tl-xs border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#111C2D] text-slate-900 dark:text-slate-100'
-                              }`}
-                            >
-                              {msg.content}
-                            </div>
-                          </div>
-                        );
-                      })
-                    )}
-                    <div ref={chatEndRef} />
-                  </div>
-
-                  {/* Form nhập tin nhắn */}
-                  <form
-                    onSubmit={handleSendChat}
-                    className="border-t border-slate-200 dark:border-slate-800 p-3 flex items-center gap-2 shrink-0 bg-slate-50/70 dark:bg-[#09111E]"
-                  >
-                    <input
-                      id="live-chat-input"
-                      type="text"
-                      value={chatInput}
-                      onChange={(e) => setChatInput(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' && !e.shiftKey) {
-                          e.preventDefault();
-                          void handleSendChat();
-                        }
-                      }}
-                      disabled={sessionStatus !== 'live' || isSendingChat}
-                      maxLength={2000}
-                      placeholder="Nhập tin nhắn gửi cả lớp..."
-                      className="flex-1 min-w-0 h-10 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#111C2D] px-3 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:border-blue-500 focus:outline-none"
-                    />
-                    <Button
-                      type="submit"
-                      size="icon"
-                      disabled={!chatInput.trim() || isSendingChat || sessionStatus !== 'live'}
-                      aria-label="Gửi tin nhắn"
-                      className="size-10 shrink-0 rounded-xl bg-blue-600 hover:bg-blue-700 text-white cursor-pointer"
-                    >
-                      {isSendingChat ? (
-                        <LoaderCircle className="size-4 animate-spin" />
-                      ) : (
-                        <Send className="size-4" />
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      {t.screenSharing && (
+                        <MonitorUp className="size-3.5 text-emerald-400" aria-label="Đang trình chiếu" />
                       )}
-                    </Button>
-                  </form>
-                </div>
-              ) : (
-                /* DANH SÁCH NGƯỜI ĐANG CÓ MẶT TRONG PHÒNG */
-                <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-2">
-                  {displayParticipants.map((p) => {
-                    const isLocal = p.userId === currentUser.id;
-                    const mState = isLocal
-                      ? { camOn, micOn, screenSharing }
-                      : p.mediaState ?? { camOn: false, micOn: false, screenSharing: false };
-                    return (
-                      <div
-                        key={p.userId}
-                        className="flex items-center justify-between gap-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-[#111C2D] px-3 py-2.5"
-                      >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <span
-                            className={`grid size-8 shrink-0 place-items-center rounded-full text-xs font-bold text-white ${
-                              p.role === 'teacher' ? 'bg-blue-600' : 'bg-emerald-600'
-                            }`}
-                          >
-                            {getInitials(p.fullName)}
-                          </span>
-                          <div className="min-w-0">
-                            <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
-                              {p.fullName}
-                              {isLocal ? ' (Bạn)' : ''}
-                            </p>
-                            <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate flex items-center gap-1">
-                              {p.role === 'teacher' ? (
-                                <>
-                                  <GraduationCap className="size-3 text-amber-500 shrink-0" />
-                                  <span>Giảng viên chủ phòng</span>
-                                </>
-                              ) : (
-                                <span>{p.studentCode ? `MSSV: ${p.studentCode}` : p.email}</span>
-                              )}
-                            </p>
-                          </div>
-                        </div>
-
-                        <div className="flex items-center gap-1 shrink-0">
-                          {mState.screenSharing && (
-                            <span
-                              className="grid size-6 place-items-center rounded-md bg-blue-100 dark:bg-blue-950 text-blue-600 dark:text-blue-400"
-                              title="Đang trình chiếu"
-                            >
-                              <MonitorUp className="size-3.5" />
-                            </span>
-                          )}
-                          <span
-                            className={`grid size-6 place-items-center rounded-md ${
-                              mState.micOn
-                                ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-400'
-                                : 'bg-rose-100 dark:bg-rose-950/70 text-rose-600 dark:text-rose-400'
-                            }`}
-                          >
-                            {mState.micOn ? <Mic className="size-3.5" /> : <MicOff className="size-3.5" />}
-                          </span>
-                          <span
-                            className={`grid size-6 place-items-center rounded-md ${
-                              mState.camOn
-                                ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-400'
-                                : 'bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
-                            }`}
-                          >
-                            {mState.camOn ? <Video className="size-3.5" /> : <VideoOff className="size-3.5" />}
-                          </span>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </aside>
-          </>
+                      {t.micOn ? (
+                        <Mic className="size-3.5 text-emerald-400" aria-label="Micro đang bật" />
+                      ) : (
+                        <MicOff className="size-3.5 text-rose-400" aria-label="Micro đang tắt" />
+                      )}
+                      {t.camOn ? (
+                        <Video className="size-3.5 text-emerald-400" aria-label="Camera đang bật" />
+                      ) : (
+                        <VideoOff className="size-3.5 text-slate-500" aria-label="Camera đang tắt" />
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </aside>
         )}
       </div>
 
-      {/* ── 3. ZOOM-STYLE CONTROL DOCK ── */}
-      <footer className="border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0B1628] px-2.5 sm:px-6 py-2.5 shrink-0 z-20">
-        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-center gap-2 sm:gap-3">
-          {/* Mic */}
-          <button
-            type="button"
-            onClick={() => void handleToggleMic()}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-3 sm:px-4 py-2.5 text-xs font-semibold transition cursor-pointer ${
-              micOn
-                ? 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-900 dark:text-white'
-                : 'bg-rose-600 hover:bg-rose-700 text-white shadow-xs'
-            }`}
-            title={micOn ? 'Tắt Micro' : 'Bật Micro'}
-          >
-            {micOn ? <Mic className="size-4" /> : <MicOff className="size-4" />}
-            <span className="hidden sm:inline">{micOn ? 'Tắt mic' : 'Bật mic'}</span>
-          </button>
-
-          {/* Camera */}
-          <button
-            type="button"
-            onClick={() => void handleToggleCamera()}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-3 sm:px-4 py-2.5 text-xs font-semibold transition cursor-pointer ${
-              camOn
-                ? 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-900 dark:text-white'
-                : 'bg-rose-600 hover:bg-rose-700 text-white shadow-xs'
-            }`}
-            title={camOn ? 'Tắt Camera' : 'Bật Camera'}
-          >
-            {camOn ? <Video className="size-4" /> : <VideoOff className="size-4" />}
-            <span className="hidden sm:inline">{camOn ? 'Tắt cam' : 'Bật cam'}</span>
-          </button>
-
-          {/* Screen Share */}
-          <button
-            type="button"
-            onClick={() => void handleToggleScreenShare()}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-3 sm:px-4 py-2.5 text-xs font-semibold transition cursor-pointer ${
-              screenSharing
-                ? 'bg-blue-600 hover:bg-blue-700 text-white shadow-sm shadow-blue-600/30'
-                : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-900 dark:text-white'
-            }`}
-            title={screenSharing ? 'Dừng trình chiếu màn hình' : 'Trình chiếu màn hình'}
-          >
-            {screenSharing ? <MonitorOff className="size-4" /> : <MonitorUp className="size-4" />}
-            <span className="hidden sm:inline">
-              {screenSharing ? 'Dừng trình chiếu' : 'Trình chiếu'}
-            </span>
-          </button>
-
-          {/* Chat */}
-          <button
-            type="button"
-            onClick={() => setSidePanel((cur) => (cur === 'chat' ? 'none' : 'chat'))}
-            className={`relative inline-flex items-center gap-1.5 rounded-xl px-3 sm:px-4 py-2.5 text-xs font-semibold transition cursor-pointer ${
-              sidePanel === 'chat'
-                ? 'bg-blue-600 text-white shadow-xs'
-                : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-900 dark:text-white'
-            }`}
-            title="Mở / đóng khung trò chuyện"
-          >
-            <MessageSquare className="size-4" />
-            <span className="hidden sm:inline">Chat</span>
-            {unreadCount > 0 && sidePanel !== 'chat' && (
-              <span className="absolute -top-1 -right-1 grid min-w-5 h-5 place-items-center rounded-full bg-rose-600 px-1 text-[10px] font-bold text-white shadow-sm">
-                {unreadCount > 99 ? '99+' : unreadCount}
-              </span>
-            )}
-          </button>
-
-          {/* Participants */}
-          <button
-            type="button"
-            onClick={() => setSidePanel((cur) => (cur === 'participants' ? 'none' : 'participants'))}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-3 sm:px-4 py-2.5 text-xs font-semibold transition cursor-pointer ${
-              sidePanel === 'participants'
-                ? 'bg-blue-600 text-white shadow-xs'
-                : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-900 dark:text-white'
-            }`}
-            title="Danh sách người tham gia"
-          >
-            <Users className="size-4" />
-            <span className="hidden sm:inline">Người tham gia</span>
-            <span className="rounded-md bg-black/10 dark:bg-white/15 px-1.5 py-0.2 text-[11px]">
-              {displayParticipants.length}
-            </span>
-          </button>
-
-          <div className="h-6 w-px bg-slate-200 dark:bg-slate-700 hidden sm:block mx-0.5" />
-
-          {/* Rời phòng / Kết thúc lớp */}
-          {isTeacher ? (
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                disabled={isLeaving}
-                onClick={() => void handleLeaveRoom()}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 px-3 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 transition cursor-pointer whitespace-nowrap"
-                title="Rời tạm thời (lớp vẫn đang mở)"
-              >
-                <LogOut className="size-4" />
-                <span className="hidden md:inline">Rời tạm</span>
-              </button>
-              <button
-                type="button"
-                disabled={isEndingClass}
-                onClick={() => setShowEndConfirm(true)}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 px-3.5 sm:px-4 py-2.5 text-xs font-bold text-white shadow-sm shadow-rose-600/30 transition cursor-pointer whitespace-nowrap"
-              >
-                {isEndingClass ? (
-                  <LoaderCircle className="size-4 animate-spin" />
-                ) : (
-                  <PhoneOff className="size-4" />
-                )}
-                <span>Kết thúc lớp học</span>
-              </button>
+      {/* ── THANH ĐIỀU KHIỂN DƯỚI CÙNG (ZOOM / GOOGLE MEET DOCK) ── */}
+      <footer className="relative shrink-0 border-t border-slate-800/90 bg-[#0B1628]/95 px-2.5 sm:px-5 py-2.5 backdrop-blur">
+        {/* Popover chọn thiết bị Camera & Micro */}
+        {deviceMenuOpen && (
+          <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 z-50 w-[min(calc(100vw-1.25rem),360px)] rounded-2xl border border-slate-700 bg-[#0F1B2E] p-4 shadow-2xl space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-bold text-white">
+                <Settings2 className="size-4 text-blue-400" />
+                <span>Thiết bị Camera & Micro</span>
+              </div>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => void refreshMediaDevices()}
+                  title="Làm mới danh sách thiết bị"
+                  className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white cursor-pointer"
+                >
+                  <RefreshCw className="size-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDeviceMenuOpen(false)}
+                  aria-label="Đóng chọn thiết bị"
+                  className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white cursor-pointer"
+                >
+                  <X className="size-3.5" />
+                </button>
+              </div>
             </div>
-          ) : (
+
+            <div className="space-y-2.5 text-xs">
+              <div className="space-y-1">
+                <label htmlFor="live-camera-select" className="block font-semibold text-slate-300">
+                  Camera
+                </label>
+                <select
+                  id="live-camera-select"
+                  value={selectedVideoDeviceId}
+                  onChange={(e) => void handleSelectVideoDevice(e.target.value)}
+                  className="h-9 w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 text-xs text-white focus:border-blue-500 focus:outline-none"
+                >
+                  {videoDevices.length === 0 ? (
+                    <option value="">Không phát hiện Camera</option>
+                  ) : (
+                    videoDevices.map((d) => (
+                      <option key={d.deviceId || d.label} value={d.deviceId}>
+                        {d.label}
+                      </option>
+                    ))
+                  )}
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <label htmlFor="live-mic-select" className="block font-semibold text-slate-300">
+                  Micro
+                </label>
+                <select
+                  id="live-mic-select"
+                  value={selectedAudioDeviceId}
+                  onChange={(e) => void handleSelectAudioDevice(e.target.value)}
+                  className="h-9 w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 text-xs text-white focus:border-blue-500 focus:outline-none"
+                >
+                  {audioDevices.length === 0 ? (
+                    <option value="">Không phát hiện Micro</option>
+                  ) : (
+                    audioDevices.map((d) => (
+                      <option key={d.deviceId || d.label} value={d.deviceId}>
+                        {d.label}
+                      </option>
+                    ))
+                  )}
+                </select>
+              </div>
+            </div>
+          </div>
+        )}
+
+        <div className="mx-auto flex max-w-5xl items-center justify-center sm:justify-between gap-2">
+          {/* Thông tin phụ bên trái trên Desktop */}
+          <div className="hidden md:flex items-center gap-2 text-xs text-slate-400 min-w-0">
+            <span className="size-2 rounded-full bg-emerald-400 shrink-0" />
+            <span className="truncate">
+              {currentUser.fullName} · {isTeacher ? 'Giảng viên chủ phòng' : 'Sinh viên'}
+            </span>
+          </div>
+
+          {/* Nhóm nút trung tâm: Mic, Cam, Share, Thiết bị, Chat, Kết thúc/Rời */}
+          <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
             <button
               type="button"
-              disabled={isLeaving}
-              onClick={() => void handleLeaveRoom()}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 px-4 py-2.5 text-xs font-bold text-white shadow-sm shadow-rose-600/30 transition cursor-pointer whitespace-nowrap"
+              onClick={() => void toggleMic()}
+              disabled={isTogglingMic}
+              data-testid="toggle-mic-btn"
+              title={micOn ? 'Tắt Micro' : 'Bật Micro'}
+              aria-label={micOn ? 'Tắt Micro' : 'Bật Micro'}
+              className={`inline-flex h-10 sm:h-11 items-center gap-1.5 rounded-xl px-3 sm:px-3.5 text-xs font-semibold transition cursor-pointer ${
+                micOn
+                  ? 'bg-slate-800 hover:bg-slate-700 text-white border border-slate-700'
+                  : 'bg-rose-600 hover:bg-rose-700 text-white shadow-sm shadow-rose-600/30'
+              }`}
             >
-              {isLeaving ? (
-                <LoaderCircle className="size-4 animate-spin" />
-              ) : (
-                <PhoneOff className="size-4" />
-              )}
-              <span>Rời lớp</span>
+              {micOn ? <Mic className="size-4" /> : <MicOff className="size-4" />}
+              <span className="hidden sm:inline">{micOn ? 'Tắt Mic' : 'Bật Mic'}</span>
             </button>
-          )}
+
+            <button
+              type="button"
+              onClick={() => void toggleCamera()}
+              disabled={isTogglingCam}
+              data-testid="toggle-cam-btn"
+              title={camOn ? 'Tắt Camera' : 'Bật Camera'}
+              aria-label={camOn ? 'Tắt Camera' : 'Bật Camera'}
+              className={`inline-flex h-10 sm:h-11 items-center gap-1.5 rounded-xl px-3 sm:px-3.5 text-xs font-semibold transition cursor-pointer ${
+                camOn
+                  ? 'bg-slate-800 hover:bg-slate-700 text-white border border-slate-700'
+                  : 'bg-rose-600 hover:bg-rose-700 text-white shadow-sm shadow-rose-600/30'
+              }`}
+            >
+              {camOn ? <Video className="size-4" /> : <VideoOff className="size-4" />}
+              <span className="hidden sm:inline">{camOn ? 'Tắt Cam' : 'Bật Cam'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void toggleScreenShare()}
+              disabled={isTogglingScreen}
+              data-testid="toggle-screen-btn"
+              title={screenSharing ? 'Dừng trình chiếu' : 'Trình chiếu màn hình'}
+              aria-label={screenSharing ? 'Dừng trình chiếu' : 'Trình chiếu màn hình'}
+              className={`inline-flex h-10 sm:h-11 items-center gap-1.5 rounded-xl px-3 sm:px-3.5 text-xs font-semibold transition cursor-pointer ${
+                screenSharing
+                  ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm shadow-emerald-600/30'
+                  : 'bg-slate-800 hover:bg-slate-700 text-white border border-slate-700'
+              }`}
+            >
+              {screenSharing ? (
+                <MonitorOff className="size-4" />
+              ) : (
+                <MonitorUp className="size-4" />
+              )}
+              <span className="hidden md:inline">
+                {screenSharing ? 'Dừng chiếu' : 'Trình chiếu'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setDeviceMenuOpen((o) => !o)}
+              data-testid="device-settings-btn"
+              title="Chọn Camera & Micro"
+              aria-label="Chọn Camera & Micro"
+              className={`inline-flex h-10 sm:h-11 items-center gap-1.5 rounded-xl px-3 text-xs font-semibold transition cursor-pointer ${
+                deviceMenuOpen
+                  ? 'bg-blue-600 text-white'
+                  : 'bg-slate-800 hover:bg-slate-700 text-white border border-slate-700'
+              }`}
+            >
+              <Settings2 className="size-4" />
+              <span className="hidden lg:inline">Thiết bị</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSidePanel((p) => (p === 'chat' ? 'none' : 'chat'))}
+              data-testid="toggle-chat-btn"
+              title="Trò chuyện lớp học"
+              aria-label="Trò chuyện lớp học"
+              className={`relative inline-flex h-10 sm:h-11 items-center gap-1.5 rounded-xl px-3 sm:px-3.5 text-xs font-semibold transition cursor-pointer ${
+                sidePanel === 'chat'
+                  ? 'bg-blue-600 text-white'
+                  : 'bg-slate-800 hover:bg-slate-700 text-white border border-slate-700'
+              }`}
+            >
+              <MessageSquare className="size-4" />
+              <span className="hidden sm:inline">Chat</span>
+              {unreadChatCount > 0 && (
+                <span className="absolute -top-1 -right-1 grid min-w-5 h-5 place-items-center rounded-full bg-rose-500 px-1 text-[10px] font-bold text-white">
+                  {unreadChatCount > 9 ? '9+' : unreadChatCount}
+                </span>
+              )}
+            </button>
+
+            {isTeacher ? (
+              <button
+                type="button"
+                onClick={() => setConfirmEndOpen(true)}
+                data-testid="end-class-btn"
+                className="inline-flex h-10 sm:h-11 items-center gap-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 px-3.5 sm:px-4 text-xs font-bold text-white shadow-sm shadow-rose-600/30 transition cursor-pointer"
+              >
+                <PhoneOff className="size-4" />
+                <span>Kết thúc lớp học</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void handleLeaveRoom()}
+                disabled={isLeavingRoom}
+                data-testid="leave-room-btn"
+                className="inline-flex h-10 sm:h-11 items-center gap-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 px-3.5 sm:px-4 text-xs font-bold text-white shadow-sm shadow-rose-600/30 transition cursor-pointer"
+              >
+                <LogOut className="size-4" />
+                <span>Rời phòng</span>
+              </button>
+            )}
+          </div>
+
+          <div className="hidden md:block w-24" aria-hidden="true" />
         </div>
       </footer>
 
       {/* ── MODAL XÁC NHẬN KẾT THÚC LỚP HỌC (CHỈ GIẢNG VIÊN) ── */}
-      {showEndConfirm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/65 backdrop-blur-xs">
+      {confirmEndOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-xs">
           <div
             role="dialog"
             aria-modal="true"
-            className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111C2D] p-6 shadow-2xl space-y-4 text-slate-900 dark:text-white"
+            aria-label="Xác nhận kết thúc lớp học trực tuyến"
+            className="w-full max-w-md rounded-2xl border border-slate-700 bg-[#0F1B2E] p-6 shadow-2xl space-y-4"
           >
-            <h3 className="text-base font-bold">Kết thúc lớp học trực tuyến?</h3>
-            <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-              Kết thúc lớp học trực tuyến cho tất cả mọi người và lưu lịch sử điểm danh?
+            <h2 className="text-base font-bold text-white">
+              Kết thúc lớp học trực tuyến?
+            </h2>
+            <p className="text-sm text-slate-300 leading-relaxed">
+              Toàn bộ sinh viên đang học sẽ được đóng phòng tự động và hệ thống sẽ chốt thời lượng, danh sách điểm danh vào SQL Server.
             </p>
             <div className="flex items-center justify-end gap-2 pt-2">
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => setShowEndConfirm(false)}
-                className="cursor-pointer"
+                onClick={() => setConfirmEndOpen(false)}
+                disabled={isEndingSession}
+                className="border-slate-600 bg-transparent text-slate-200 hover:bg-slate-800 cursor-pointer"
               >
-                Tiếp tục dạy
+                Hủy bỏ
               </Button>
               <Button
                 type="button"
-                onClick={() => void handleConfirmEndClass()}
-                className="bg-rose-600 hover:bg-rose-700 text-white font-semibold cursor-pointer"
+                onClick={() => void handleConfirmEndSession()}
+                disabled={isEndingSession}
+                data-testid="confirm-end-class-btn"
+                className="bg-rose-600 hover:bg-rose-700 text-white font-semibold cursor-pointer gap-1.5"
               >
-                Kết thúc & Lưu điểm danh
+                {isEndingSession && <LoaderCircle className="size-4 animate-spin" />}
+                <span>Kết thúc lớp & Lưu điểm danh</span>
               </Button>
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* ── OVERLAY THÔNG BÁO KHI GIẢNG VIÊN VỪA KẾT THÚC BUỔI HỌC (PHÍA SINH VIÊN) ── */}
-      {sessionStatus === 'ended' && !isTeacher && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-xs">
-          <div
-            role="dialog"
-            aria-modal="true"
-            className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111C2D] p-6 text-center shadow-2xl space-y-4"
-          >
-            <span className="mx-auto grid size-12 place-items-center rounded-2xl bg-blue-100 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400">
-              <VideoOff className="size-6" />
-            </span>
-            <h3 className="text-base font-bold text-slate-900 dark:text-white">
-              Giảng viên đã kết thúc buổi học trực tuyến
-            </h3>
-            <p className="text-sm text-slate-600 dark:text-slate-300">
-              Camera và micro của bạn đã được tắt tự động. Hệ thống đang chuyển về trang Lớp học trực tuyến...
-            </p>
-            <Button
-              type="button"
-              onClick={() => window.location.assign('/student/live-classes?ended=1')}
-              className="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold cursor-pointer"
-            >
-              Quay về Lớp học trực tuyến ngay
-            </Button>
           </div>
         </div>
       )}

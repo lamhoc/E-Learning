@@ -17,6 +17,8 @@ export type LiveParticipantMediaState = {
   camOn: boolean;
   micOn: boolean;
   screenSharing: boolean;
+  /** ID phiên trình duyệt duy nhất mỗi lần mount phòng — dùng phát hiện peer vừa F5 reload để tái thiết lập WebRTC */
+  instanceId?: string;
 };
 
 export type LiveClassParticipantRecord = {

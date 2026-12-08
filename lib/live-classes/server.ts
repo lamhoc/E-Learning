@@ -26,7 +26,7 @@ import type {
 } from './types';
 
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-export const HEARTBEAT_STALE_MS = 28_000;
+export const HEARTBEAT_STALE_MS = 45_000;
 
 declare global {
   var __liveClassSchemaReadyPromise: Promise<void> | undefined;
@@ -175,16 +175,27 @@ export async function canUserAccessLiveSession(
   return false;
 }
 
+const lastSweepAtBySession = new Map<string, number>();
+const SWEEP_THROTTLE_MS = 5_000;
+
 /**
  * Dọn các thành viên bị mất kết nối quá `HEARTBEAT_STALE_MS` (chỉ cập nhật is_online = 0 & left_at).
+ * Có throttle 5s/phòng để tránh quét lặp lại ở mọi chu kỳ polling signaling.
  */
-export async function sweepStaleParticipants(sessionId: string): Promise<void> {
+export async function sweepStaleParticipants(sessionId: string, force = false): Promise<void> {
+  const sid = normalizeUuid(sessionId);
+  const nowMs = Date.now();
+  if (!force) {
+    const last = lastSweepAtBySession.get(sid) ?? 0;
+    if (nowMs - last < SWEEP_THROTTLE_MS) return;
+  }
+  lastSweepAtBySession.set(sid, nowMs);
+
   const participantRepo = await getRepo(LiveClassParticipantSchema);
   const onlineRows = await participantRepo.find({
-    where: { session_id: normalizeUuid(sessionId), is_online: true },
+    where: { session_id: sid, is_online: true },
   });
 
-  const nowMs = Date.now();
   const staleToUpdate: LiveClassParticipantEntity[] = [];
 
   for (const p of onlineRows) {
@@ -531,7 +542,7 @@ export async function endLiveClassSession(
 }
 
 /**
- * Helper tải bản đồ trạng thái media (cam/mic/screenSharing) mới nhất của từng user trong phòng.
+ * Helper tải bản đồ trạng thái media (cam/mic/screenSharing/instanceId) mới nhất của từng user trong phòng.
  */
 export async function getLatestMediaStateMap(
   sessionId: string,
@@ -546,10 +557,15 @@ export async function getLatestMediaStateMap(
   for (const row of rows) {
     try {
       const parsed = JSON.parse(row.payload) as Partial<LiveParticipantMediaState>;
+      const instanceId =
+        typeof parsed.instanceId === 'string' && parsed.instanceId.trim()
+          ? parsed.instanceId.trim().slice(0, 64)
+          : undefined;
       map.set(normalizeUuid(row.from_user_id), {
         camOn: Boolean(parsed.camOn),
         micOn: Boolean(parsed.micOn),
         screenSharing: Boolean(parsed.screenSharing),
+        ...(instanceId ? { instanceId } : {}),
       });
     } catch {
       // Ignore malformed payload
@@ -570,6 +586,11 @@ export async function upsertMediaStateSignal(
   const sid = normalizeUuid(sessionId);
   const uid = normalizeUuid(fromUserId);
 
+  const instanceId =
+    typeof state.instanceId === 'string' && state.instanceId.trim()
+      ? state.instanceId.trim().slice(0, 64)
+      : undefined;
+
   await signalRepo.delete({
     session_id: sid,
     from_user_id: uid,
@@ -585,9 +606,30 @@ export async function upsertMediaStateSignal(
       camOn: Boolean(state.camOn),
       micOn: Boolean(state.micOn),
       screenSharing: Boolean(state.screenSharing),
+      ...(instanceId ? { instanceId } : {}),
     }),
     created_at: new Date().toISOString(),
   });
+}
+
+/**
+ * Xóa sạch các gói offer/answer/ice cũ liên quan tới `userId` khi người đó vừa vào phòng hoặc F5 reload,
+ * tránh tiêu thụ nhầm SDP/ICE đã chết từ tab cũ.
+ */
+export async function clearUserTransientSignals(
+  sessionId: string,
+  userId: string,
+): Promise<void> {
+  const ds = await getDataSource();
+  const sid = normalizeUuid(sessionId);
+  const uid = normalizeUuid(userId);
+  await ds.query(
+    `DELETE FROM dbo.live_class_signals
+     WHERE session_id = @0
+       AND signal_type IN (N'offer', N'answer', N'ice')
+       AND (from_user_id = @1 OR to_user_id = @1)`,
+    [sid, uid],
+  );
 }
 
 /**

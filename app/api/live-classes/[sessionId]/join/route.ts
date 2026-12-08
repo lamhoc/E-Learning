@@ -8,6 +8,7 @@ import {
 } from '@/lib/db/entities';
 import {
   canUserAccessLiveSession,
+  clearUserTransientSignals,
   enrichLiveClassSummaries,
   ensureLiveClassTables,
   getLatestMediaStateMap,
@@ -83,10 +84,8 @@ export async function POST(request: Request, context: RouteContext) {
       );
     }
 
-    const [existingParticipant, profile] = await Promise.all([
-      participantRepo.findOne({ where: { session_id: sid, user_id: uid } }),
-      profileRepo.findOne({ where: { id: uid } }),
-    ]);
+    const existingParticipant = await participantRepo.findOne({ where: { session_id: sid, user_id: uid } });
+    const profile = await profileRepo.findOne({ where: { id: uid } });
 
     const fullName =
       sanitizeVietnameseText(profile?.full_name) ||
@@ -130,11 +129,20 @@ export async function POST(request: Request, context: RouteContext) {
       }
     }
 
-    // Lưu trạng thái camera/mic ban đầu của người vừa vào phòng
+    // Dọn toàn bộ tín hiệu offer/answer/ice cũ của user này trước khi vào lại phòng (chống kẹt SDP cũ sau F5)
+    await clearUserTransientSignals(sid, uid);
+
+    const instanceId =
+      typeof body.instanceId === 'string' && body.instanceId.trim()
+        ? body.instanceId.trim().slice(0, 64)
+        : undefined;
+
+    // Lưu trạng thái camera/mic ban đầu + instanceId của người vừa vào phòng
     await upsertMediaStateSignal(sid, uid, {
       camOn: Boolean(body.camOn),
       micOn: Boolean(body.micOn),
       screenSharing: Boolean(body.screenSharing),
+      ...(instanceId ? { instanceId } : {}),
     });
 
     await sweepStaleParticipants(sid);
@@ -150,20 +158,21 @@ export async function POST(request: Request, context: RouteContext) {
       await liveRepo.save(session);
     }
 
-    const [enrichedList, mediaMap] = await Promise.all([
-      enrichLiveClassSummaries([session]),
-      getLatestMediaStateMap(sid),
-    ]);
+    const enrichedList = await enrichLiveClassSummaries([session]);
+    const mediaMap = await getLatestMediaStateMap(sid);
 
     const onlineParticipants = allParticipants
       .filter((p) => p.is_online)
       .map((p) => mapParticipantRecord(p, mediaMap));
 
-    return NextResponse.json({
-      session: enrichedList[0],
-      participant: mapParticipantRecord(participantRow, mediaMap),
-      participants: onlineParticipants,
-    });
+    return NextResponse.json(
+      {
+        session: enrichedList[0],
+        participant: mapParticipantRecord(participantRow, mediaMap),
+        participants: onlineParticipants,
+      },
+      { headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate' } },
+    );
   } catch (err) {
     console.error('[POST /api/live-classes/[sessionId]/join] Error:', err);
     return NextResponse.json(

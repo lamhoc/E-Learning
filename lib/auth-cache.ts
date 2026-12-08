@@ -5,7 +5,7 @@ import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { SESSION_COOKIE_NAME, verifySessionToken } from '@/lib/auth/session';
 import { getDataSource } from '@/lib/db/data-source';
-import { ProfileSchema, UserRoleSchema, UserSchema, type AppRole } from '@/lib/db/entities';
+import { ProfileSchema, type AppRole } from '@/lib/db/entities';
 import { sanitizeVietnameseText } from '@/lib/utils';
 
 export type AuthenticatedUser = {
@@ -30,19 +30,37 @@ export const getCurrentUser = cache(async () => {
 
   try {
     const ds = await getDataSource();
-    const [dbUser, roleRow, profileRow] = await Promise.all([
-      ds.getRepository(UserSchema).findOne({ where: { id: payload.sub } }),
-      ds.getRepository(UserRoleSchema).findOne({ where: { user_id: payload.sub } }),
-      ds.getRepository(ProfileSchema).findOne({ where: { id: payload.sub } }),
-    ]);
+    // Dùng 1 truy vấn LEFT JOIN duy nhất thay cho 3 truy vấn Promise.all song song để tiết kiệm 3x connection pool
+    const rows = (await ds.query(
+      `SELECT TOP 1
+         u.id,
+         u.email,
+         u.is_blocked,
+         u.banned_until,
+         r.role AS user_role,
+         p.full_name
+       FROM dbo.users u
+       LEFT JOIN dbo.user_roles r ON r.user_id = u.id
+       LEFT JOIN dbo.profiles p ON p.id = u.id
+       WHERE u.id = @0`,
+      [payload.sub],
+    )) as Array<{
+      id: string;
+      email: string;
+      is_blocked: boolean | number | null;
+      banned_until: Date | string | null;
+      user_role: AppRole | null;
+      full_name: string | null;
+    }>;
 
-    if (!dbUser) {
+    const row = rows?.[0];
+    if (!row) {
       return { user: null as AuthenticatedUser | null, role: null as AppRole | null, error: null };
     }
 
+    const bannedUntilMs = row.banned_until ? new Date(row.banned_until).getTime() : NaN;
     const isBanned = Boolean(
-      dbUser.is_blocked ||
-        (dbUser.banned_until && new Date(dbUser.banned_until).getTime() > Date.now()),
+      row.is_blocked || (!Number.isNaN(bannedUntilMs) && bannedUntilMs > Date.now()),
     );
 
     if (isBanned) {
@@ -53,13 +71,14 @@ export const getCurrentUser = cache(async () => {
       };
     }
 
-    const resolvedRole: AppRole = roleRow?.role ?? payload.role;
+    const normalizedId = String(row.id).trim().toLowerCase();
+    const resolvedRole: AppRole = row.user_role ?? payload.role;
     const user: AuthenticatedUser = {
-      id: dbUser.id,
-      email: dbUser.email,
+      id: normalizedId,
+      email: row.email,
       app_metadata: { role: resolvedRole, is_blocked: false },
       user_metadata: {
-        full_name: profileRow?.full_name ?? dbUser.email.split('@')[0],
+        full_name: row.full_name ?? row.email.split('@')[0],
         role: resolvedRole,
       },
     };
