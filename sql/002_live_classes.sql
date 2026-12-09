@@ -94,3 +94,18 @@ IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'idx_lcm_session_created' 
 IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'idx_lcs_session_target_created' AND object_id = OBJECT_ID('dbo.live_class_signals'))
   CREATE INDEX idx_lcs_session_target_created ON dbo.live_class_signals(session_id, to_user_id, created_at ASC);
 GO
+
+-- Phase 106 Idempotent Schema Upgrades (media-state persistence, F5 client_instance_id & monotonic seq_id)
+IF COL_LENGTH('dbo.live_class_participants', 'cam_on') IS NULL
+  ALTER TABLE dbo.live_class_participants ADD cam_on BIT NOT NULL CONSTRAINT DF_lcp_cam_on DEFAULT 0;
+IF COL_LENGTH('dbo.live_class_participants', 'mic_on') IS NULL
+  ALTER TABLE dbo.live_class_participants ADD mic_on BIT NOT NULL CONSTRAINT DF_lcp_mic_on DEFAULT 0;
+IF COL_LENGTH('dbo.live_class_participants', 'screen_sharing') IS NULL
+  ALTER TABLE dbo.live_class_participants ADD screen_sharing BIT NOT NULL CONSTRAINT DF_lcp_screen_sharing DEFAULT 0;
+IF COL_LENGTH('dbo.live_class_participants', 'client_instance_id') IS NULL
+  ALTER TABLE dbo.live_class_participants ADD client_instance_id NVARCHAR(64) NULL;
+IF COL_LENGTH('dbo.live_class_signals', 'seq_id') IS NULL
+  ALTER TABLE dbo.live_class_signals ADD seq_id BIGINT IDENTITY(1,1) NOT NULL;
+IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'idx_lcs_session_target_seq' AND object_id = OBJECT_ID('dbo.live_class_signals'))
+  CREATE INDEX idx_lcs_session_target_seq ON dbo.live_class_signals(session_id, to_user_id, seq_id ASC);
+GO

@@ -1,7 +1,10 @@
 import 'server-only';
 
 import crypto from 'node:crypto';
+import { cookies } from 'next/headers';
 import { In, IsNull } from 'typeorm';
+import { SESSION_COOKIE_NAME, verifySessionToken } from '@/lib/auth/session';
+import type { AuthenticatedUser } from '@/lib/auth-cache';
 import { getDataSource, getRepo } from '@/lib/db/data-source';
 import {
   ClassMembershipSchema,
@@ -28,8 +31,63 @@ import type {
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const HEARTBEAT_STALE_MS = 45_000;
 
+type LiveClassRuntimeCaches = {
+  lastSweepAtBySession: Map<string, number>;
+  sessionAccessCache: Map<string, { allowed: boolean; exp: number }>;
+  lastHeartbeatWriteMap: Map<string, number>;
+  fastUserCache: Map<
+    string,
+    { user: AuthenticatedUser | null; role: AppRole | null; error: string | null; exp: number }
+  >;
+  fastUserInFlight: Map<
+    string,
+    Promise<{ user: AuthenticatedUser | null; role: AppRole | null; error: string | null }>
+  >;
+  liveSessionMetaCache: Map<string, { session: LiveClassEntity; exp: number }>;
+  onlineParticipantsCache: Map<string, { participants: LiveClassParticipantRecord[]; exp: number }>;
+  liveMessagesCache: Map<
+    string,
+    {
+      messages: Array<{
+        id: string;
+        sessionId: string;
+        senderId: string;
+        senderName: string;
+        senderRole: 'teacher' | 'student';
+        content: string;
+        createdAt: string;
+      }>;
+      exp: number;
+    }
+  >;
+  pendingSignalHintSet: Set<string>;
+  lastSignalDbSweepMap: Map<string, number>;
+};
+
 declare global {
   var __liveClassSchemaReadyPromise: Promise<void> | undefined;
+  var __liveScreenFrameCache:
+    | Map<string, { sharerUserId: string; frameDataUrl: string; updatedAt: number }>
+    | undefined;
+  var __liveClassRuntimeCaches: LiveClassRuntimeCaches | undefined;
+}
+
+function getRuntimeCaches(): LiveClassRuntimeCaches {
+  if (!globalThis.__liveClassRuntimeCaches) {
+    globalThis.__liveClassRuntimeCaches = {
+      lastSweepAtBySession: new Map(),
+      sessionAccessCache: new Map(),
+      lastHeartbeatWriteMap: new Map(),
+      fastUserCache: new Map(),
+      fastUserInFlight: new Map(),
+      liveSessionMetaCache: new Map(),
+      onlineParticipantsCache: new Map(),
+      liveMessagesCache: new Map(),
+      pendingSignalHintSet: new Set(),
+      lastSignalDbSweepMap: new Map(),
+    };
+  }
+  return globalThis.__liveClassRuntimeCaches;
 }
 
 const LIVE_CLASS_DDL_STATEMENTS: string[] = [
@@ -66,11 +124,23 @@ const LIVE_CLASS_DDL_STATEMENTS: string[] = [
        last_heartbeat_at DATETIME2 NOT NULL CONSTRAINT DF_lcp_heartbeat DEFAULT SYSUTCDATETIME(),
        duration_seconds INT NOT NULL CONSTRAINT DF_lcp_duration DEFAULT 0,
        is_online BIT NOT NULL CONSTRAINT DF_lcp_online DEFAULT 1,
+       cam_on BIT NOT NULL CONSTRAINT DF_lcp_cam_on DEFAULT 0,
+       mic_on BIT NOT NULL CONSTRAINT DF_lcp_mic_on DEFAULT 0,
+       screen_sharing BIT NOT NULL CONSTRAINT DF_lcp_screen_sharing DEFAULT 0,
+       client_instance_id NVARCHAR(64) NULL,
        CONSTRAINT UQ_lcp_session_user UNIQUE (session_id, user_id),
        CONSTRAINT FK_lcp_session FOREIGN KEY (session_id) REFERENCES dbo.live_classes(id) ON DELETE CASCADE,
        CONSTRAINT FK_lcp_user FOREIGN KEY (user_id) REFERENCES dbo.users(id) ON DELETE NO ACTION
      );
    END;`,
+  `IF OBJECT_ID('dbo.live_class_participants', 'U') IS NOT NULL AND COL_LENGTH('dbo.live_class_participants', 'cam_on') IS NULL
+     ALTER TABLE dbo.live_class_participants ADD cam_on BIT NOT NULL CONSTRAINT DF_lcp_cam_on_mig DEFAULT 0;`,
+  `IF OBJECT_ID('dbo.live_class_participants', 'U') IS NOT NULL AND COL_LENGTH('dbo.live_class_participants', 'mic_on') IS NULL
+     ALTER TABLE dbo.live_class_participants ADD mic_on BIT NOT NULL CONSTRAINT DF_lcp_mic_on_mig DEFAULT 0;`,
+  `IF OBJECT_ID('dbo.live_class_participants', 'U') IS NOT NULL AND COL_LENGTH('dbo.live_class_participants', 'screen_sharing') IS NULL
+     ALTER TABLE dbo.live_class_participants ADD screen_sharing BIT NOT NULL CONSTRAINT DF_lcp_screen_mig DEFAULT 0;`,
+  `IF OBJECT_ID('dbo.live_class_participants', 'U') IS NOT NULL AND COL_LENGTH('dbo.live_class_participants', 'client_instance_id') IS NULL
+     ALTER TABLE dbo.live_class_participants ADD client_instance_id NVARCHAR(64) NULL;`,
   `IF OBJECT_ID('dbo.live_class_messages', 'U') IS NULL
    BEGIN
      CREATE TABLE dbo.live_class_messages (
@@ -88,6 +158,7 @@ const LIVE_CLASS_DDL_STATEMENTS: string[] = [
   `IF OBJECT_ID('dbo.live_class_signals', 'U') IS NULL
    BEGIN
      CREATE TABLE dbo.live_class_signals (
+       seq_id BIGINT IDENTITY(1,1) NOT NULL,
        id UNIQUEIDENTIFIER NOT NULL CONSTRAINT PK_live_class_signals PRIMARY KEY DEFAULT NEWID(),
        session_id UNIQUEIDENTIFIER NOT NULL,
        from_user_id NVARCHAR(64) NOT NULL,
@@ -99,6 +170,8 @@ const LIVE_CLASS_DDL_STATEMENTS: string[] = [
        CONSTRAINT FK_lcs_session FOREIGN KEY (session_id) REFERENCES dbo.live_classes(id) ON DELETE CASCADE
      );
    END;`,
+  `IF OBJECT_ID('dbo.live_class_signals', 'U') IS NOT NULL AND COL_LENGTH('dbo.live_class_signals', 'seq_id') IS NULL
+     ALTER TABLE dbo.live_class_signals ADD seq_id BIGINT IDENTITY(1,1) NOT NULL;`,
   `IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'idx_live_classes_teacher_status_started' AND object_id = OBJECT_ID('dbo.live_classes'))
      CREATE INDEX idx_live_classes_teacher_status_started ON dbo.live_classes(teacher_id, status, started_at DESC);`,
   `IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'idx_live_classes_status_class_started' AND object_id = OBJECT_ID('dbo.live_classes'))
@@ -109,6 +182,8 @@ const LIVE_CLASS_DDL_STATEMENTS: string[] = [
      CREATE INDEX idx_lcm_session_created ON dbo.live_class_messages(session_id, created_at ASC);`,
   `IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'idx_lcs_session_target_created' AND object_id = OBJECT_ID('dbo.live_class_signals'))
      CREATE INDEX idx_lcs_session_target_created ON dbo.live_class_signals(session_id, to_user_id, created_at ASC);`,
+  `IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'idx_lcs_session_target_seq' AND object_id = OBJECT_ID('dbo.live_class_signals'))
+     CREATE INDEX idx_lcs_session_target_seq ON dbo.live_class_signals(session_id, to_user_id, seq_id ASC);`,
 ];
 
 /**
@@ -175,14 +250,14 @@ export async function canUserAccessLiveSession(
   return false;
 }
 
-const lastSweepAtBySession = new Map<string, number>();
-const SWEEP_THROTTLE_MS = 5_000;
+const SWEEP_THROTTLE_MS = 15_000;
 
 /**
  * Dọn các thành viên bị mất kết nối quá `HEARTBEAT_STALE_MS` (chỉ cập nhật is_online = 0 & left_at).
  * Có throttle 5s/phòng để tránh quét lặp lại ở mọi chu kỳ polling signaling.
  */
 export async function sweepStaleParticipants(sessionId: string, force = false): Promise<void> {
+  const { lastSweepAtBySession } = getRuntimeCaches();
   const sid = normalizeUuid(sessionId);
   const nowMs = Date.now();
   if (!force) {
@@ -202,7 +277,11 @@ export async function sweepStaleParticipants(sessionId: string, force = false): 
     const hbMs = Date.parse(p.last_heartbeat_at || p.joined_at);
     if (!Number.isNaN(hbMs) && nowMs - hbMs > HEARTBEAT_STALE_MS) {
       p.is_online = false;
+      p.cam_on = false;
+      p.mic_on = false;
+      p.screen_sharing = false;
       p.left_at = new Date(hbMs).toISOString();
+      clearSessionScreenFrame(sid, p.user_id);
       if (p.duration_seconds <= 0) {
         const joinedMs = Date.parse(p.joined_at);
         if (!Number.isNaN(joinedMs)) {
@@ -230,6 +309,22 @@ export function mapParticipantRecord(
       ? Math.max(0, Math.min(30, Math.round((nowMs - hbMs) / 1000)))
       : 0;
 
+  const fallbackMedia = mediaMap?.get(uid);
+  const instanceId =
+    (typeof p.client_instance_id === 'string' && p.client_instance_id.trim()
+      ? p.client_instance_id.trim()
+      : undefined) || fallbackMedia?.instanceId;
+
+  const resolvedMediaState: LiveParticipantMediaState = {
+    camOn: p.cam_on !== undefined ? Boolean(p.cam_on) : Boolean(fallbackMedia?.camOn),
+    micOn: p.mic_on !== undefined ? Boolean(p.mic_on) : Boolean(fallbackMedia?.micOn),
+    screenSharing:
+      p.screen_sharing !== undefined
+        ? Boolean(p.screen_sharing)
+        : Boolean(fallbackMedia?.screenSharing),
+    ...(instanceId ? { instanceId } : {}),
+  };
+
   return {
     id: p.id,
     userId: uid,
@@ -242,7 +337,7 @@ export function mapParticipantRecord(
     lastHeartbeatAt: p.last_heartbeat_at,
     durationSeconds: Math.max(0, (Number(p.duration_seconds) || 0) + liveExtraSec),
     isOnline: Boolean(p.is_online),
-    ...(mediaMap ? { mediaState: mediaMap.get(uid) ?? { camOn: false, micOn: false, screenSharing: false } } : {}),
+    mediaState: resolvedMediaState,
   };
 }
 
@@ -529,87 +624,374 @@ export async function endLiveClassSession(
          END,
          left_at = CASE WHEN is_online = 1 OR left_at IS NULL THEN @0 ELSE left_at END,
          is_online = 0,
+         cam_on = 0,
+         mic_on = 0,
+         screen_sharing = 0,
          last_heartbeat_at = CASE WHEN is_online = 1 THEN @0 ELSE last_heartbeat_at END
        WHERE session_id = @1`,
       [nowDate, sid],
     );
 
-    // 3. Dọn sạch dữ liệu tín hiệu WebRTC tạm của phiên này
+    // 3. Dọn sạch dữ liệu tín hiệu WebRTC tạm & cache khung hình trình chiếu của phiên này
     await signalRepo.delete({ session_id: sid });
+    clearSessionScreenFrame(sid);
+    invalidateSessionAccessCache(sid);
   }
 
   return getLiveClassHistoryDetail(sid, tid);
 }
 
 /**
- * Helper tải bản đồ trạng thái media (cam/mic/screenSharing/instanceId) mới nhất của từng user trong phòng.
+ * Xác thực nhanh cho các endpoint real-time tần suất cao (`/signal`, `/messages`, `/ice-servers`, `/screen-frame`):
+ * - Luôn xác minh chữ ký mật mã JWT trên mọi request (không bỏ qua kiểm tra token).
+ * - Cache kết quả kiểm tra trạng thái khóa/role từ SQL Server trong 15 giây (dùng chung toàn process qua `globalThis`).
+ */
+export async function getFastLiveSessionUser(): Promise<{
+  user: AuthenticatedUser | null;
+  role: AppRole | null;
+  error: string | null;
+}> {
+  const { fastUserCache, fastUserInFlight } = getRuntimeCaches();
+  const cookieStore = await cookies();
+  const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
+  const payload = await verifySessionToken(token);
+  if (!payload) {
+    return { user: null, role: null, error: null };
+  }
+
+  const cacheKey = `${payload.sub}:${payload.role}`;
+  const now = Date.now();
+  const hit = fastUserCache.get(cacheKey);
+  if (hit && hit.exp > now) {
+    return { user: hit.user, role: hit.role, error: hit.error };
+  }
+
+  const inFlight = fastUserInFlight.get(cacheKey);
+  if (inFlight) {
+    return inFlight;
+  }
+
+  const loader = (async () => {
+    try {
+      const ds = await getDataSource();
+      const rows = (await ds.query(
+        `SELECT TOP 1
+           u.id,
+           u.email,
+           u.is_blocked,
+           u.banned_until,
+           r.role AS user_role,
+           p.full_name
+         FROM dbo.users u
+         LEFT JOIN dbo.user_roles r ON r.user_id = u.id
+         LEFT JOIN dbo.profiles p ON p.id = u.id
+         WHERE u.id = @0`,
+        [payload.sub],
+      )) as Array<{
+        id: string;
+        email: string;
+        is_blocked: boolean | number | null;
+        banned_until: Date | string | null;
+        user_role: AppRole | null;
+        full_name: string | null;
+      }>;
+
+      const row = rows?.[0];
+      if (!row) {
+        return { user: null, role: null, error: null };
+      }
+
+      const bannedUntilMs = row.banned_until ? new Date(row.banned_until).getTime() : NaN;
+      const isBanned = Boolean(
+        row.is_blocked || (!Number.isNaN(bannedUntilMs) && bannedUntilMs > Date.now()),
+      );
+      if (isBanned) {
+        const blocked = { user: null, role: null, error: 'Tài khoản đã bị khóa.' };
+        fastUserCache.set(cacheKey, { ...blocked, exp: Date.now() + 5_000 });
+        return blocked;
+      }
+
+      const normalizedId = String(row.id).trim().toLowerCase();
+      const resolvedRole: AppRole = row.user_role ?? payload.role;
+      const user: AuthenticatedUser = {
+        id: normalizedId,
+        email: row.email,
+        app_metadata: { role: resolvedRole, is_blocked: false },
+        user_metadata: {
+          full_name: row.full_name ?? row.email.split('@')[0],
+          role: resolvedRole,
+        },
+      };
+      const result = { user, role: resolvedRole, error: null };
+      fastUserCache.set(cacheKey, { ...result, exp: Date.now() + 45_000 });
+      return result;
+    } catch (err) {
+      console.error('[getFastLiveSessionUser] DB error:', err);
+      return { user: null, role: null, error: 'Không thể kết nối CSDL.' };
+    } finally {
+      fastUserInFlight.delete(cacheKey);
+    }
+  })();
+
+  fastUserInFlight.set(cacheKey, loader);
+  return loader;
+}
+
+export async function getCachedLiveSession(sessionId: string): Promise<LiveClassEntity | null> {
+  const { liveSessionMetaCache } = getRuntimeCaches();
+  const sid = normalizeUuid(sessionId);
+  const now = Date.now();
+  const hit = liveSessionMetaCache.get(sid);
+  if (hit && hit.exp > now) {
+    return hit.session;
+  }
+  const liveRepo = await getRepo(LiveClassSchema);
+  const session = await liveRepo.findOne({ where: { id: sid } });
+  if (session) {
+    liveSessionMetaCache.set(sid, { session, exp: now + 5_000 });
+  }
+  return session;
+}
+
+export function getCachedOnlineParticipants(
+  sessionId: string,
+): LiveClassParticipantRecord[] | null {
+  const { onlineParticipantsCache } = getRuntimeCaches();
+  const hit = onlineParticipantsCache.get(normalizeUuid(sessionId));
+  if (hit && hit.exp > Date.now()) {
+    return hit.participants;
+  }
+  return null;
+}
+
+export function setCachedOnlineParticipants(
+  sessionId: string,
+  participants: LiveClassParticipantRecord[],
+): void {
+  const { onlineParticipantsCache } = getRuntimeCaches();
+  onlineParticipantsCache.set(normalizeUuid(sessionId), {
+    participants,
+    exp: Date.now() + 2_000,
+  });
+}
+
+export function invalidateOnlineParticipantsCache(sessionId: string): void {
+  getRuntimeCaches().onlineParticipantsCache.delete(normalizeUuid(sessionId));
+}
+
+export function markPendingSignalForUser(sessionId: string, toUserId: string): void {
+  getRuntimeCaches().pendingSignalHintSet.add(`${normalizeUuid(sessionId)}:${normalizeUuid(toUserId)}`);
+}
+
+export function shouldQuerySignalsForUser(sessionId: string, userId: string): boolean {
+  const { pendingSignalHintSet, lastSignalDbSweepMap } = getRuntimeCaches();
+  const key = `${normalizeUuid(sessionId)}:${normalizeUuid(userId)}`;
+  if (pendingSignalHintSet.has(key)) {
+    pendingSignalHintSet.delete(key);
+    lastSignalDbSweepMap.set(key, Date.now());
+    return true;
+  }
+  const now = Date.now();
+  const last = lastSignalDbSweepMap.get(key) ?? 0;
+  if (now - last >= 3_500) {
+    lastSignalDbSweepMap.set(key, now);
+    return true;
+  }
+  return false;
+}
+
+export function invalidateLiveMessagesCache(sessionId: string): void {
+  getRuntimeCaches().liveMessagesCache.delete(normalizeUuid(sessionId));
+}
+
+export async function getCachedLiveClassMessages(sessionId: string) {
+  const { liveMessagesCache } = getRuntimeCaches();
+  const sid = normalizeUuid(sessionId);
+  const hit = liveMessagesCache.get(sid);
+  if (hit && hit.exp > Date.now()) {
+    return hit.messages;
+  }
+  const messages = await getLiveClassMessages(sid);
+  liveMessagesCache.set(sid, { messages, exp: Date.now() + 4_000 });
+  return messages;
+}
+
+export function invalidateSessionAccessCache(sessionId: string): void {
+  const {
+    liveSessionMetaCache,
+    onlineParticipantsCache,
+    liveMessagesCache,
+    sessionAccessCache,
+    lastHeartbeatWriteMap,
+    pendingSignalHintSet,
+  } = getRuntimeCaches();
+  const sid = normalizeUuid(sessionId);
+  const prefix = `${sid}:`;
+  liveSessionMetaCache.delete(sid);
+  onlineParticipantsCache.delete(sid);
+  liveMessagesCache.delete(sid);
+  for (const key of Array.from(sessionAccessCache.keys())) {
+    if (key.startsWith(prefix)) {
+      sessionAccessCache.delete(key);
+    }
+  }
+  for (const key of Array.from(lastHeartbeatWriteMap.keys())) {
+    if (key.startsWith(prefix)) {
+      lastHeartbeatWriteMap.delete(key);
+    }
+  }
+  for (const key of Array.from(pendingSignalHintSet.values())) {
+    if (key.startsWith(prefix)) {
+      pendingSignalHintSet.delete(key);
+    }
+  }
+}
+
+export async function canUserAccessLiveSessionCached(
+  session: LiveClassEntity,
+  userId: string,
+  role: AppRole | null,
+): Promise<boolean> {
+  const { sessionAccessCache } = getRuntimeCaches();
+  const key = `${normalizeUuid(session.id)}:${normalizeUuid(userId)}:${role ?? ''}`;
+  const now = Date.now();
+  const cached = sessionAccessCache.get(key);
+  if (cached && cached.exp > now) {
+    return cached.allowed;
+  }
+  const allowed = await canUserAccessLiveSession(session, userId, role);
+  sessionAccessCache.set(key, { allowed, exp: now + 20_000 });
+  return allowed;
+}
+
+export function shouldWriteParticipantHeartbeat(
+  sessionId: string,
+  userId: string,
+  minIntervalMs = 4_000,
+): boolean {
+  const { lastHeartbeatWriteMap } = getRuntimeCaches();
+  const key = `${normalizeUuid(sessionId)}:${normalizeUuid(userId)}`;
+  const now = Date.now();
+  const prev = lastHeartbeatWriteMap.get(key) ?? 0;
+  if (now - prev < minIntervalMs) {
+    return false;
+  }
+  lastHeartbeatWriteMap.set(key, now);
+  return true;
+}
+
+export function markParticipantHeartbeatWritten(sessionId: string, userId: string): void {
+  const { lastHeartbeatWriteMap } = getRuntimeCaches();
+  const key = `${normalizeUuid(sessionId)}:${normalizeUuid(userId)}`;
+  lastHeartbeatWriteMap.set(key, Date.now());
+}
+
+/**
+ * Helper tải bản đồ trạng thái media (cam/mic/screenSharing/instanceId) trực tiếp từ `dbo.live_class_participants`.
  */
 export async function getLatestMediaStateMap(
   sessionId: string,
 ): Promise<Map<string, LiveParticipantMediaState>> {
-  const signalRepo = await getRepo(LiveClassSignalSchema);
-  const rows = await signalRepo.find({
-    where: { session_id: normalizeUuid(sessionId), signal_type: 'media-state' },
-    order: { created_at: 'ASC' },
+  const participantRepo = await getRepo(LiveClassParticipantSchema);
+  const rows = await participantRepo.find({
+    where: { session_id: normalizeUuid(sessionId) },
   });
 
   const map = new Map<string, LiveParticipantMediaState>();
   for (const row of rows) {
-    try {
-      const parsed = JSON.parse(row.payload) as Partial<LiveParticipantMediaState>;
-      const instanceId =
-        typeof parsed.instanceId === 'string' && parsed.instanceId.trim()
-          ? parsed.instanceId.trim().slice(0, 64)
-          : undefined;
-      map.set(normalizeUuid(row.from_user_id), {
-        camOn: Boolean(parsed.camOn),
-        micOn: Boolean(parsed.micOn),
-        screenSharing: Boolean(parsed.screenSharing),
-        ...(instanceId ? { instanceId } : {}),
-      });
-    } catch {
-      // Ignore malformed payload
-    }
+    const instanceId =
+      typeof row.client_instance_id === 'string' && row.client_instance_id.trim()
+        ? row.client_instance_id.trim().slice(0, 64)
+        : undefined;
+    map.set(normalizeUuid(row.user_id), {
+      camOn: Boolean(row.cam_on),
+      micOn: Boolean(row.mic_on),
+      screenSharing: Boolean(row.screen_sharing),
+      ...(instanceId ? { instanceId } : {}),
+    });
   }
   return map;
 }
 
 /**
- * Helper cập nhật trạng thái media của người dùng (xóa bản cũ + ghi bản mới để bảng tín hiệu luôn gọn nhẹ).
+ * Helper cập nhật trạng thái media của người dùng:
+ * - Đồng bộ TRỰC TIẾP lên bảng `dbo.live_class_participants` (cam_on, mic_on, screen_sharing, client_instance_id)
+ *   theo khóa duy nhất `(session_id, user_id)` — không ghi/xóa trên `dbo.live_class_signals` để loại bỏ 100% tranh chấp lock với hàng đợi Offer/Answer/ICE!
  */
 export async function upsertMediaStateSignal(
   sessionId: string,
   fromUserId: string,
   state: LiveParticipantMediaState,
 ): Promise<void> {
-  const signalRepo = await getRepo(LiveClassSignalSchema);
+  const ds = await getDataSource();
   const sid = normalizeUuid(sessionId);
   const uid = normalizeUuid(fromUserId);
 
   const instanceId =
     typeof state.instanceId === 'string' && state.instanceId.trim()
       ? state.instanceId.trim().slice(0, 64)
-      : undefined;
+      : null;
 
-  await signalRepo.delete({
-    session_id: sid,
-    from_user_id: uid,
-    signal_type: 'media-state',
-  });
+  await ds.query(
+    `UPDATE dbo.live_class_participants
+     SET
+       cam_on = @0,
+       mic_on = @1,
+       screen_sharing = @2,
+       client_instance_id = COALESCE(@3, client_instance_id)
+     WHERE session_id = @4 AND user_id = @5`,
+    [state.camOn ? 1 : 0, state.micOn ? 1 : 0, state.screenSharing ? 1 : 0, instanceId, sid, uid],
+  );
 
-  await signalRepo.insert({
-    session_id: sid,
-    from_user_id: uid,
-    to_user_id: '*',
-    signal_type: 'media-state',
-    payload: JSON.stringify({
-      camOn: Boolean(state.camOn),
-      micOn: Boolean(state.micOn),
-      screenSharing: Boolean(state.screenSharing),
-      ...(instanceId ? { instanceId } : {}),
-    }),
-    created_at: new Date().toISOString(),
+  if (!state.screenSharing) {
+    clearSessionScreenFrame(sid, uid);
+  }
+  invalidateOnlineParticipantsCache(sid);
+}
+
+function getScreenFrameMap() {
+  if (!globalThis.__liveScreenFrameCache) {
+    globalThis.__liveScreenFrameCache = new Map();
+  }
+  return globalThis.__liveScreenFrameCache;
+}
+
+export function setSessionScreenFrame(
+  sessionId: string,
+  sharerUserId: string,
+  frameDataUrl: string,
+): void {
+  const map = getScreenFrameMap();
+  map.set(normalizeUuid(sessionId), {
+    sharerUserId: normalizeUuid(sharerUserId),
+    frameDataUrl,
+    updatedAt: Date.now(),
   });
+}
+
+export function getSessionScreenFrame(sessionId: string) {
+  const map = getScreenFrameMap();
+  const sid = normalizeUuid(sessionId);
+  const item = map.get(sid);
+  if (!item) return null;
+  if (Date.now() - item.updatedAt > 12_000) {
+    map.delete(sid);
+    return null;
+  }
+  return item;
+}
+
+export function clearSessionScreenFrame(sessionId: string, onlyIfSharerId?: string): void {
+  const map = getScreenFrameMap();
+  const sid = normalizeUuid(sessionId);
+  if (!onlyIfSharerId) {
+    map.delete(sid);
+    return;
+  }
+  const cur = map.get(sid);
+  if (cur && cur.sharerUserId === normalizeUuid(onlyIfSharerId)) {
+    map.delete(sid);
+  }
 }
 
 /**

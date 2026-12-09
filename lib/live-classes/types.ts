@@ -69,6 +69,7 @@ export type LiveClassChatMessage = {
 };
 
 export type LiveClassSignalItem = {
+  seqId?: number;
   id: string;
   fromUserId: string;
   toUserId: string;

@@ -1,11 +1,11 @@
 import { NextResponse } from 'next/server';
-import { getCurrentUser } from '@/lib/auth-cache';
-import { getRepo } from '@/lib/db/data-source';
-import { LiveClassParticipantSchema, LiveClassSignalSchema } from '@/lib/db/entities';
+import { getDataSource } from '@/lib/db/data-source';
 import {
+  clearSessionScreenFrame,
   clearUserTransientSignals,
   ensureLiveClassTables,
-  getLatestMediaStateMap,
+  getFastLiveSessionUser,
+  invalidateOnlineParticipantsCache,
   isValidUuid,
   normalizeUuid,
 } from '@/lib/live-classes/server';
@@ -19,11 +19,13 @@ type RouteContext = {
 
 /**
  * POST /api/live-classes/[sessionId]/leave
- * Cập nhật is_online = 0, left_at = NOW(), cộng dồn duration_seconds (tương thích cả navigator.sendBeacon).
- * Hỗ trợ kiểm tra `instanceId` để tránh gói `sendBeacon` từ tab cũ ghi đè lên phiên vừa F5 reload.
+ * Cập nhật NGUYÊN TỬ (atomic conditional UPDATE) is_online = 0, left_at = NOW(), cộng dồn duration_seconds
+ * (tương thích cả navigator.sendBeacon).
+ * Khóa điều kiện `client_instance_id = @3` ngay trong câu UPDATE giúp gói `sendBeacon` đến trễ từ tab cũ
+ * TUYỆT ĐỐI KHÔNG BAO GIỜ ghi đè `is_online = 0` hoặc xóa nhầm tín hiệu WebRTC của tab mới vừa F5 reload!
  */
 export async function POST(request: Request, context: RouteContext) {
-  const { user, error } = await getCurrentUser();
+  const { user, error } = await getFastLiveSessionUser();
   if (error || !user) {
     return NextResponse.json({ error: 'Vui lòng đăng nhập.' }, { status: 401 });
   }
@@ -33,7 +35,7 @@ export async function POST(request: Request, context: RouteContext) {
     return NextResponse.json({ error: 'Mã phòng học không hợp lệ.' }, { status: 400 });
   }
 
-  let leavingInstanceId: string | undefined;
+  let leavingInstanceId: string | null = null;
   try {
     const text = await request.text();
     if (text && text.trim()) {
@@ -50,53 +52,58 @@ export async function POST(request: Request, context: RouteContext) {
     await ensureLiveClassTables();
     const sid = normalizeUuid(sessionId);
     const uid = normalizeUuid(user.id);
+    const nowDate = new Date();
+    const ds = await getDataSource();
 
-    // Chống race condition khi F5: nếu tab mới đã join với instanceId khác thì bỏ qua gói leave từ tab cũ
-    if (leavingInstanceId) {
-      const mediaMap = await getLatestMediaStateMap(sid);
-      const latestInstanceId = mediaMap.get(uid)?.instanceId;
-      if (latestInstanceId && latestInstanceId !== leavingInstanceId) {
-        return NextResponse.json({ ok: true, ignoredStale: true });
-      }
+    const updateResult = (await ds.query(
+      `UPDATE dbo.live_class_participants
+       SET
+         duration_seconds = CASE
+           WHEN duration_seconds + CASE
+             WHEN DATEDIFF(SECOND, COALESCE(last_heartbeat_at, joined_at), @0) BETWEEN 0 AND 60
+               THEN DATEDIFF(SECOND, COALESCE(last_heartbeat_at, joined_at), @0)
+             ELSE 0
+           END > 0
+           THEN duration_seconds + CASE
+             WHEN DATEDIFF(SECOND, COALESCE(last_heartbeat_at, joined_at), @0) BETWEEN 0 AND 60
+               THEN DATEDIFF(SECOND, COALESCE(last_heartbeat_at, joined_at), @0)
+             ELSE 0
+           END
+           ELSE CASE
+             WHEN DATEDIFF(SECOND, joined_at, @0) > 0 THEN DATEDIFF(SECOND, joined_at, @0)
+             ELSE 1
+           END
+         END,
+         is_online = 0,
+         cam_on = 0,
+         mic_on = 0,
+         screen_sharing = 0,
+         left_at = @0,
+         last_heartbeat_at = @0
+       OUTPUT INSERTED.id
+       WHERE session_id = @1
+         AND user_id = @2
+         AND is_online = 1
+         AND (@3 IS NULL OR client_instance_id IS NULL OR client_instance_id = @3);`,
+      [nowDate, sid, uid, leavingInstanceId],
+    )) as unknown;
+
+    const updatedRows = Array.isArray(updateResult)
+      ? Array.isArray(updateResult[0])
+        ? updateResult[0]
+        : updateResult.filter((r) => r && typeof r === 'object' && 'id' in r)
+      : [];
+
+    if (updatedRows.length === 0) {
+      // Tab mới đã ghi đè client_instance_id khác hoặc user đã rời trước đó -> bỏ qua hoàn toàn để không xóa nhầm tín hiệu mới
+      return NextResponse.json({ ok: true, ignoredStale: true });
     }
 
-    const [participantRepo, signalRepo] = await Promise.all([
-      getRepo(LiveClassParticipantSchema),
-      getRepo(LiveClassSignalSchema),
-    ]);
+    clearSessionScreenFrame(sid, uid);
+    invalidateOnlineParticipantsCache(sid);
 
-    const row = await participantRepo.findOne({ where: { session_id: sid, user_id: uid } });
-    if (row && row.is_online) {
-      const nowDate = new Date();
-      const nowIso = nowDate.toISOString();
-      const nowMs = nowDate.getTime();
-      const hbMs = Date.parse(row.last_heartbeat_at || row.joined_at);
-      const extraSec = !Number.isNaN(hbMs)
-        ? Math.max(0, Math.min(60, Math.round((nowMs - hbMs) / 1000)))
-        : 0;
-
-      row.duration_seconds = Math.max(0, (Number(row.duration_seconds) || 0) + extraSec);
-      if (row.duration_seconds <= 0) {
-        const joinedMs = Date.parse(row.joined_at);
-        if (!Number.isNaN(joinedMs)) {
-          row.duration_seconds = Math.max(1, Math.round((nowMs - joinedMs) / 1000));
-        }
-      }
-      row.is_online = false;
-      row.left_at = nowIso;
-      row.last_heartbeat_at = nowIso;
-      await participantRepo.save(row);
-    }
-
-    // Dọn trạng thái media và tín hiệu WebRTC tạm của user rời phòng
-    await Promise.all([
-      signalRepo.delete({
-        session_id: sid,
-        from_user_id: uid,
-        signal_type: 'media-state',
-      }),
-      clearUserTransientSignals(sid, uid),
-    ]);
+    // Chỉ dọn tín hiệu WebRTC tạm khi thực sự là phiên hiện hành rời phòng
+    await clearUserTransientSignals(sid, uid);
 
     return NextResponse.json({ ok: true });
   } catch (err) {

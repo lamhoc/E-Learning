@@ -541,6 +541,7 @@ export function TeacherLiveClassesClient({
                           <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
                             <Link
                               href={`/live/${session.id}`}
+                              prefetch={false}
                               className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-semibold px-4 py-2.5 transition shadow-xs whitespace-nowrap"
                             >
                               <ExternalLink className="size-4" />

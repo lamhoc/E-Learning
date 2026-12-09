@@ -1,19 +1,22 @@
 import { NextResponse } from 'next/server';
-import { getCurrentUser } from '@/lib/auth-cache';
 import { getDataSource, getRepo } from '@/lib/db/data-source';
 import {
   LiveClassParticipantSchema,
-  LiveClassSchema,
-  LiveClassSignalSchema,
   type LiveClassSignalType,
 } from '@/lib/db/entities';
 import {
-  canUserAccessLiveSession,
+  canUserAccessLiveSessionCached,
   ensureLiveClassTables,
-  getLatestMediaStateMap,
+  getCachedLiveSession,
+  getCachedOnlineParticipants,
+  getFastLiveSessionUser,
   isValidUuid,
   mapParticipantRecord,
+  markPendingSignalForUser,
   normalizeUuid,
+  setCachedOnlineParticipants,
+  shouldQuerySignalsForUser,
+  shouldWriteParticipantHeartbeat,
   sweepStaleParticipants,
   upsertMediaStateSignal,
 } from '@/lib/live-classes/server';
@@ -29,6 +32,7 @@ const VALID_SIGNAL_TYPES = new Set<LiveClassSignalType>(['offer', 'answer', 'ice
 const NO_STORE_HEADERS = { 'Cache-Control': 'no-store, no-cache, must-revalidate' };
 
 type ConsumedSignalRow = {
+  seq_id: number | string;
   id: string;
   from_user_id: string;
   to_user_id: string;
@@ -44,7 +48,7 @@ type ConsumedSignalRow = {
  * - Lấy & tiêu thụ (consume-on-fetch) các tín hiệu WebRTC (`offer`, `answer`, `ice`) gửi tới user hiện tại.
  */
 export async function GET(request: Request, context: RouteContext) {
-  const { user, role, error } = await getCurrentUser();
+  const { user, role, error } = await getFastLiveSessionUser();
   if (error === 'Tài khoản đã bị khóa.') {
     return NextResponse.json({ error: 'Tài khoản của bạn hiện đang bị khóa.' }, { status: 403 });
   }
@@ -62,17 +66,12 @@ export async function GET(request: Request, context: RouteContext) {
     const sid = normalizeUuid(sessionId);
     const uid = normalizeUuid(user.id);
 
-    const [liveRepo, participantRepo] = await Promise.all([
-      getRepo(LiveClassSchema),
-      getRepo(LiveClassParticipantSchema),
-    ]);
-
-    const session = await liveRepo.findOne({ where: { id: sid } });
+    const session = await getCachedLiveSession(sid);
     if (!session) {
       return NextResponse.json({ error: 'Không tìm thấy phòng học.' }, { status: 404, headers: NO_STORE_HEADERS });
     }
 
-    const allowed = await canUserAccessLiveSession(session, uid, role);
+    const allowed = await canUserAccessLiveSessionCached(session, uid, role);
     if (!allowed) {
       return NextResponse.json({ error: 'Không có quyền truy cập phòng học này.' }, { status: 403, headers: NO_STORE_HEADERS });
     }
@@ -95,70 +94,92 @@ export async function GET(request: Request, context: RouteContext) {
       );
     }
 
-    // 1. Cập nhật heartbeat & thời lượng tích lũy có điều kiện nguyên tử (CHỈ cập nhật nếu phòng vẫn đang 'live' để không bao giờ ghi đè sau khi end!)
-    const ds = await getDataSource();
-    await ds.query(
-      `UPDATE p
-       SET
-         p.duration_seconds = CASE
-           WHEN p.is_online = 1 THEN
-             p.duration_seconds + CASE
-               WHEN DATEDIFF(SECOND, p.last_heartbeat_at, @0) BETWEEN 0 AND 30 THEN DATEDIFF(SECOND, p.last_heartbeat_at, @0)
-               ELSE 0
-             END
-           ELSE p.duration_seconds
-         END,
-         p.is_online = 1,
-         p.left_at = NULL,
-         p.last_heartbeat_at = @0
-       FROM dbo.live_class_participants p
-       INNER JOIN dbo.live_classes c ON c.id = p.session_id
-       WHERE p.session_id = @1 AND p.user_id = @2 AND c.status = N'live'`,
-      [nowDate, sid, uid],
-    );
+    // 1. Cập nhật heartbeat & thời lượng tích lũy theo chu kỳ 4s trực tiếp trên khóa duy nhất `(session_id, user_id)` (không JOIN bảng live_classes để tránh khóa chéo)
+    if (shouldWriteParticipantHeartbeat(sid, uid, 4_000)) {
+      const ds = await getDataSource();
+      await ds.query(
+        `UPDATE dbo.live_class_participants
+         SET
+           duration_seconds = duration_seconds + CASE
+             WHEN DATEDIFF(SECOND, last_heartbeat_at, @0) BETWEEN 0 AND 30 THEN DATEDIFF(SECOND, last_heartbeat_at, @0)
+             ELSE 0
+           END,
+           last_heartbeat_at = @0
+         WHERE session_id = @1 AND user_id = @2 AND is_online = 1`,
+        [nowDate, sid, uid],
+      );
+    }
 
-    // 2. Dọn người mất kết nối quá ngưỡng HEARTBEAT_STALE_MS
+    // 2. Dọn người mất kết nối quá ngưỡng HEARTBEAT_STALE_MS (đã throttle 5s/phòng)
     await sweepStaleParticipants(sid);
 
-    // 3. Đọc danh sách người đang online + tiêu thụ NGUYÊN TỬ tín hiệu WebRTC (tuần tự để tránh tranh chấp lock trên live_class_signals)
-    const consumedResult = (await ds.query(
-      `DELETE TOP (100)
-       FROM dbo.live_class_signals
-       OUTPUT
-         DELETED.id,
-         DELETED.from_user_id,
-         DELETED.to_user_id,
-         DELETED.signal_type,
-         DELETED.payload,
-         DELETED.created_at
-       WHERE session_id = @0
-         AND to_user_id = @1
-         AND signal_type IN (N'offer', N'answer', N'ice')`,
-      [sid, uid],
-    )) as unknown;
+    // 3. Tiêu thụ NGUYÊN TỬ tín hiệu WebRTC theo đúng thứ tự `seq_id` tăng dần từ SQL Server
+    //    (chỉ chạy câu lệnh DELETE khi có tín hiệu chờ gửi tới `uid` hoặc theo chu kỳ quét định kỳ 3.5s)
+    let consumedRows: ConsumedSignalRow[] = [];
+    if (shouldQuerySignalsForUser(sid, uid)) {
+      const ds = await getDataSource();
+      const consumedResult = (await ds.query(
+        `;WITH cte AS (
+           SELECT TOP (100)
+             seq_id,
+             id,
+             from_user_id,
+             to_user_id,
+             signal_type,
+             payload,
+             created_at
+           FROM dbo.live_class_signals WITH (ROWLOCK, READPAST)
+           WHERE session_id = @0
+             AND to_user_id = @1
+             AND signal_type IN (N'offer', N'answer', N'ice')
+           ORDER BY seq_id ASC
+         )
+         DELETE FROM cte
+         OUTPUT
+           DELETED.seq_id,
+           DELETED.id,
+           DELETED.from_user_id,
+           DELETED.to_user_id,
+           DELETED.signal_type,
+           DELETED.payload,
+           DELETED.created_at;`,
+        [sid, uid],
+      )) as unknown;
 
-    // TypeORM MSSQL driver trả về tuple [rows[], affectedCount] cho câu lệnh DELETE ... OUTPUT
-    const consumedRows: ConsumedSignalRow[] = Array.isArray(consumedResult)
-      ? Array.isArray(consumedResult[0])
-        ? (consumedResult[0] as ConsumedSignalRow[])
-        : (consumedResult as ConsumedSignalRow[]).filter(
-            (r): r is ConsumedSignalRow => Boolean(r && typeof r === 'object' && 'id' in r),
-          )
-      : [];
+      // TypeORM MSSQL driver trả về tuple [rows[], affectedCount] cho câu lệnh DELETE ... OUTPUT
+      consumedRows = Array.isArray(consumedResult)
+        ? Array.isArray(consumedResult[0])
+          ? (consumedResult[0] as ConsumedSignalRow[])
+          : (consumedResult as ConsumedSignalRow[]).filter(
+              (r): r is ConsumedSignalRow => Boolean(r && typeof r === 'object' && 'id' in r),
+            )
+        : [];
+    }
 
-    // Chạy tuần tự để mỗi HTTP request chỉ giữ tối đa 1 kết nối pool tại một thời điểm
-    const onlineRows = await participantRepo.find({
-      where: { session_id: sid, is_online: true },
-      order: { joined_at: 'ASC' },
-    });
-    const mediaMap = await getLatestMediaStateMap(sid);
+    // 4. Danh sách online (cache 2s, tự động vô hiệu hóa ngay khi có join/leave/media-state/end)
+    let participantsList = getCachedOnlineParticipants(sid);
+    if (!participantsList) {
+      const participantRepo = await getRepo(LiveClassParticipantSchema);
+      const onlineRows = await participantRepo.find({
+        where: { session_id: sid, is_online: true },
+        order: { joined_at: 'ASC' },
+      });
+      const sortedOnline = [...onlineRows].sort((a, b) => {
+        if (a.role !== b.role) return a.role === 'teacher' ? -1 : 1;
+        return Date.parse(a.joined_at) - Date.parse(b.joined_at);
+      });
+      participantsList = sortedOnline.map((p) => mapParticipantRecord(p));
+      setCachedOnlineParticipants(sid, participantsList);
+    }
 
-    // Sắp xếp tín hiệu theo thứ tự thời gian tăng dần (offer/answer trước ice nếu trùng mốc mili-giây)
+    // Sắp xếp nghiêm ngặt theo `seq_id` tăng dần từ SQL Server
     const signalOrderWeight = (t: LiveClassSignalType) => (t === 'offer' ? 0 : t === 'answer' ? 1 : 2);
     const orderedSignals = [...consumedRows].sort((a, b) => {
-      const ta = a.created_at instanceof Date ? a.created_at.getTime() : Date.parse(String(a.created_at));
-      const tb = b.created_at instanceof Date ? b.created_at.getTime() : Date.parse(String(b.created_at));
-      if (!Number.isNaN(ta) && !Number.isNaN(tb) && ta !== tb) return ta - tb;
+      const sa = Number(a.seq_id);
+      const sb = Number(b.seq_id);
+      if (Number.isFinite(sa) && Number.isFinite(sb) && sa !== sb) {
+        return sa - sb;
+      }
       return signalOrderWeight(a.signal_type) - signalOrderWeight(b.signal_type);
     });
 
@@ -171,7 +192,9 @@ export async function GET(request: Request, context: RouteContext) {
       }
       const createdAtIso =
         s.created_at instanceof Date ? s.created_at.toISOString() : String(s.created_at);
+      const seqNum = Number(s.seq_id);
       return {
+        ...(Number.isFinite(seqNum) ? { seqId: seqNum } : {}),
         id: String(s.id),
         fromUserId: normalizeUuid(s.from_user_id),
         toUserId: normalizeUuid(s.to_user_id),
@@ -181,18 +204,12 @@ export async function GET(request: Request, context: RouteContext) {
       };
     });
 
-    // Sắp xếp Giảng viên lên đầu danh sách online
-    const sortedOnline = [...onlineRows].sort((a, b) => {
-      if (a.role !== b.role) return a.role === 'teacher' ? -1 : 1;
-      return Date.parse(a.joined_at) - Date.parse(b.joined_at);
-    });
-
     return NextResponse.json(
       {
         status: 'live',
         startedAt: session.started_at,
         endedAt: null,
-        participants: sortedOnline.map((p) => mapParticipantRecord(p, mediaMap)),
+        participants: participantsList,
         signals: mappedSignals,
         serverNow: nowIso,
       },
@@ -209,7 +226,7 @@ export async function GET(request: Request, context: RouteContext) {
  * Gửi gói WebRTC Offer / Answer / ICE Candidate hoặc cập nhật trạng thái bật-tắt cam/mic/trình chiếu (`media-state`).
  */
 export async function POST(request: Request, context: RouteContext) {
-  const { user, role, error } = await getCurrentUser();
+  const { user, role, error } = await getFastLiveSessionUser();
   if (error === 'Tài khoản đã bị khóa.') {
     return NextResponse.json({ error: 'Tài khoản của bạn hiện đang bị khóa.' }, { status: 403 });
   }
@@ -246,12 +263,7 @@ export async function POST(request: Request, context: RouteContext) {
     const sid = normalizeUuid(sessionId);
     const uid = normalizeUuid(user.id);
 
-    const [liveRepo, signalRepo] = await Promise.all([
-      getRepo(LiveClassSchema),
-      getRepo(LiveClassSignalSchema),
-    ]);
-
-    const session = await liveRepo.findOne({ where: { id: sid } });
+    const session = await getCachedLiveSession(sid);
     if (!session) {
       return NextResponse.json({ error: 'Không tìm thấy phòng học.' }, { status: 404 });
     }
@@ -259,7 +271,7 @@ export async function POST(request: Request, context: RouteContext) {
       return NextResponse.json({ ok: false, status: 'ended' });
     }
 
-    const allowed = await canUserAccessLiveSession(session, uid, role);
+    const allowed = await canUserAccessLiveSessionCached(session, uid, role);
     if (!allowed) {
       return NextResponse.json({ error: 'Không có quyền gửi tín hiệu trong phòng này.' }, { status: 403 });
     }
@@ -292,14 +304,19 @@ export async function POST(request: Request, context: RouteContext) {
       return NextResponse.json({ error: 'Gói tín hiệu vượt quá kích thước cho phép.' }, { status: 413, headers: NO_STORE_HEADERS });
     }
 
-    await signalRepo.insert({
-      session_id: sid,
-      from_user_id: uid,
-      to_user_id: toUserId,
-      signal_type: signalType,
-      payload: serialized,
-      created_at: new Date().toISOString(),
-    });
+    const ds = await getDataSource();
+    await ds.query(
+      `INSERT INTO dbo.live_class_signals (
+         session_id,
+         from_user_id,
+         to_user_id,
+         signal_type,
+         payload,
+         created_at
+       ) VALUES (@0, @1, @2, @3, @4, SYSUTCDATETIME())`,
+      [sid, uid, toUserId, signalType, serialized],
+    );
+    markPendingSignalForUser(sid, toUserId);
 
     return NextResponse.json({ ok: true }, { status: 201, headers: NO_STORE_HEADERS });
   } catch (err) {

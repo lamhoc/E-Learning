@@ -2,13 +2,12 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { AlertCircle, ArrowLeft, History, VideoOff } from 'lucide-react';
 import { getCurrentProfile, requireAuth } from '@/lib/auth-cache';
-import { getRepo } from '@/lib/db/data-source';
-import { LiveClassSchema } from '@/lib/db/entities';
 import {
-  canUserAccessLiveSession,
+  canUserAccessLiveSessionCached,
   enrichLiveClassSummaries,
   ensureLiveClassTables,
-  getLiveClassMessages,
+  getCachedLiveClassMessages,
+  getCachedLiveSession,
   isValidUuid,
   normalizeUuid,
 } from '@/lib/live-classes/server';
@@ -55,8 +54,7 @@ export default async function LiveClassroomPage({ params }: PageProps) {
 
   await ensureLiveClassTables();
   const sid = normalizeUuid(sessionId);
-  const liveRepo = await getRepo(LiveClassSchema);
-  const session = await liveRepo.findOne({ where: { id: sid } });
+  const session = await getCachedLiveSession(sid);
 
   if (!session) {
     return (
@@ -83,7 +81,7 @@ export default async function LiveClassroomPage({ params }: PageProps) {
     );
   }
 
-  const allowed = await canUserAccessLiveSession(session, user.id, role);
+  const allowed = await canUserAccessLiveSessionCached(session, user.id, role);
   if (!allowed) {
     return (
       <div className="min-h-dvh flex items-center justify-center bg-slate-50 dark:bg-[#070D18] p-4">
@@ -109,11 +107,10 @@ export default async function LiveClassroomPage({ params }: PageProps) {
     );
   }
 
-  const [enrichedList, profileInfo, initialMessages] = await Promise.all([
-    enrichLiveClassSummaries([session]),
-    getCurrentProfile(),
-    getLiveClassMessages(sid),
-  ]);
+  // Chạy tuần tự để giảm áp lực mở nhiều kết nối pool song song khi nhiều học viên vào phòng cùng lúc
+  const enrichedList = await enrichLiveClassSummaries([session]);
+  const profileInfo = await getCurrentProfile();
+  const initialMessages = await getCachedLiveClassMessages(sid);
 
   const summary = enrichedList[0];
 

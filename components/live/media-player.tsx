@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  LoaderCircle,
   Mic,
   MicOff,
   MonitorUp,
@@ -29,9 +30,10 @@ export function useAudioLevel(
       return;
     }
 
-    const audioTrack = stream
-      .getAudioTracks()
-      .find((t) => t.id === audioTrackId && t.readyState === 'live');
+    const audioTrack =
+      stream.getAudioTracks().find((t) => t.id === audioTrackId && t.readyState === 'live') ??
+      stream.getAudioTracks().find((t) => t.readyState === 'live') ??
+      null;
     if (!audioTrack) {
       setLevel(0);
       return;
@@ -68,6 +70,9 @@ export function useAudioLevel(
         if (!analyser || audioTrack.readyState !== 'live' || !audioTrack.enabled) {
           setLevel(0);
           return;
+        }
+        if (ctx && ctx.state === 'suspended') {
+          void ctx.resume().catch(() => {});
         }
         analyser.getByteTimeDomainData(data);
         let sumSquares = 0;
@@ -106,7 +111,7 @@ export function useAudioLevel(
 type RemoteAudioPlayerProps = {
   peerId: string;
   peerName: string;
-  stream: MediaStream | null;
+  audioStream: MediaStream | null;
   audioTrackId: string | null;
   playbackNonce: number;
   onAutoplayBlocked: () => void;
@@ -115,13 +120,14 @@ type RemoteAudioPlayerProps = {
 
 /**
  * Thành phần phát âm thanh ĐỘC LẬP cho từng người tham gia từ xa.
- * Luôn được mount xuyên suốt buổi học (kể cả khi đối phương tắt Camera hoặc đổi bố cục Grid/Spotlight)
- * để giọng nói không bao giờ bị ngắt.
+ * Luôn được mount cố định xuyên suốt buổi học (hoàn toàn tách khỏi thẻ <video>)
+ * để kể cả khi đối phương tắt Camera, đang Trình chiếu màn hình hoặc đổi bố cục,
+ * giọng nói vẫn phát liên tục không bị gián đoạn.
  */
 export function RemoteAudioPlayer({
   peerId,
   peerName,
-  stream,
+  audioStream,
   audioTrackId,
   playbackNonce,
   onAutoplayBlocked,
@@ -129,12 +135,12 @@ export function RemoteAudioPlayer({
 }: RemoteAudioPlayerProps) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
-  const audioOnlyStream = useMemo(() => {
-    if (!stream || !audioTrackId) return null;
-    const tracks = stream.getAudioTracks().filter((t) => t.readyState === 'live');
-    if (tracks.length === 0) return null;
-    return new MediaStream(tracks);
-  }, [stream, audioTrackId]);
+  const resolvedAudioStream = useMemo(() => {
+    if (!audioStream) return null;
+    const liveTracks = audioStream.getAudioTracks().filter((t) => t.readyState === 'live');
+    if (liveTracks.length === 0) return null;
+    return new MediaStream(liveTracks);
+  }, [audioStream, audioTrackId]);
 
   useEffect(() => {
     const el = audioRef.current;
@@ -152,13 +158,13 @@ export function RemoteAudioPlayer({
     el.muted = false;
     el.volume = 1.0;
 
-    if (!audioOnlyStream) {
+    if (!resolvedAudioStream) {
       if (el.srcObject) el.srcObject = null;
       return;
     }
 
-    if (el.srcObject !== audioOnlyStream) {
-      el.srcObject = audioOnlyStream;
+    if (el.srcObject !== resolvedAudioStream) {
+      el.srcObject = resolvedAudioStream;
     }
 
     const attemptPlay = () => {
@@ -167,8 +173,8 @@ export function RemoteAudioPlayer({
       const playPromise = el.play();
       if (playPromise && typeof playPromise.catch === 'function') {
         playPromise.catch((err: unknown) => {
-          const name = err instanceof Error ? err.name : '';
-          if (name === 'NotAllowedError') {
+          const errName = err instanceof Error ? err.name : '';
+          if (errName === 'NotAllowedError') {
             onAutoplayBlocked();
           }
         });
@@ -177,11 +183,18 @@ export function RemoteAudioPlayer({
 
     attemptPlay();
     el.onloadedmetadata = attemptPlay;
+    el.oncanplay = attemptPlay;
+
+    const track = resolvedAudioStream.getAudioTracks()[0];
+    const handleUnmute = () => attemptPlay();
+    track?.addEventListener?.('unmute', handleUnmute);
 
     return () => {
       el.onloadedmetadata = null;
+      el.oncanplay = null;
+      track?.removeEventListener?.('unmute', handleUnmute);
     };
-  }, [audioOnlyStream, audioTrackId, playbackNonce, onAutoplayBlocked]);
+  }, [resolvedAudioStream, audioTrackId, playbackNonce, onAutoplayBlocked]);
 
   return (
     <audio
@@ -196,12 +209,21 @@ export function RemoteAudioPlayer({
   );
 }
 
+function readDecodedVideoFrameCount(el: HTMLVideoElement | null): number {
+  if (!el) return 0;
+  if (typeof el.getVideoPlaybackQuality === 'function') {
+    return el.getVideoPlaybackQuality().totalVideoFrames || 0;
+  }
+  const wk = (el as unknown as { webkitDecodedFrameCount?: number }).webkitDecodedFrameCount;
+  return typeof wk === 'number' ? wk : 0;
+}
+
 export type VideoTileProps = {
   tileKey: string;
   stream: MediaStream | null;
+  audioStream?: MediaStream | null;
   videoTrackId: string | null;
   audioTrackId: string | null;
-  showVideo: boolean;
   isLocal: boolean;
   mirror?: boolean;
   objectFit?: 'cover' | 'contain';
@@ -211,28 +233,29 @@ export type VideoTileProps = {
   camOn: boolean;
   micOn: boolean;
   screenSharing: boolean;
+  fallbackScreenFrameUrl?: string | null;
   connectionState?: RTCIceConnectionState | 'idle';
+  showRecoveringBadge?: boolean;
   isPinned?: boolean;
   onTogglePin?: () => void;
   compact?: boolean;
   playbackNonce: number;
-  onAutoplayBlocked?: () => void;
-  registerMediaEl?: (key: string, el: HTMLMediaElement | null) => void;
 };
 
 /**
- * Ô hiển thị Video / Avatar dùng chung cho cả Spotlight và Grid.
- * - Local video: `muted={true}` chống hú vang vọng mic.
- * - Remote video: chỉ gắn video track với `muted={false}`, `volume = 1.0` (audio phát qua RemoteAudioPlayer
- *   để tránh phát đúp và không bao giờ mất tiếng khi đối phương tắt cam hoặc đổi bố cục).
- * - Luôn gán lại `srcObject` và gọi `play()` mỗi khi stream, trackId hoặc trạng thái bật cam thay đổi.
+ * Ô hiển thị Video / Màn hình trình chiếu / Avatar dùng chung cho cả Spotlight và Grid.
+ * - Thẻ `<video autoPlay playsInline muted />` LUÔN ĐƯỢC GIỮ CỐ ĐỊNH TRONG DOM (không bao giờ unmount),
+ *   `muted={true}` ở cả Local lẫn Remote để không xung đột với `RemoteAudioPlayer` trên Chrome Android / Safari iOS.
+ * - Hiển thị hình ảnh ngay khi `screenSharing === true` HOẶC `camOn === true` HOẶC có luồng video thực đang giải mã khung hình mới.
+ * - Tuyệt đối KHÔNG BAO GIỜ đè nhãn `"Camera đang tắt"` lên màn hình đang trình chiếu (`screenSharing === true`),
+ *   kể cả khi người trình chiếu đang tắt Camera!
  */
 export function VideoTile({
   tileKey,
   stream,
+  audioStream,
   videoTrackId,
   audioTrackId,
-  showVideo,
   isLocal,
   mirror = false,
   objectFit = 'cover',
@@ -242,80 +265,149 @@ export function VideoTile({
   camOn,
   micOn,
   screenSharing,
+  fallbackScreenFrameUrl = null,
   connectionState = 'idle',
+  showRecoveringBadge = false,
   isPinned = false,
   onTogglePin,
   compact = false,
   playbackNonce,
-  onAutoplayBlocked,
-  registerMediaEl,
 }: VideoTileProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const { level, isSpeaking } = useAudioLevel(stream, audioTrackId, micOn);
+  const { level, isSpeaking } = useAudioLevel(audioStream ?? stream, audioTrackId, micOn);
 
+  const [hasDecodedFrames, setHasDecodedFrames] = useState(false);
+  const [hasFreshUnannouncedFrames, setHasFreshUnannouncedFrames] = useState(false);
+  const baselineFrameCountRef = useRef<number>(0);
+
+  const liveVideoTrack = useMemo(() => {
+    if (!stream) return null;
+    if (videoTrackId) {
+      const exact = stream
+        .getVideoTracks()
+        .find((t) => t.id === videoTrackId && t.readyState === 'live');
+      if (exact) return exact;
+    }
+    return stream.getVideoTracks().find((t) => t.readyState === 'live') ?? null;
+  }, [stream, videoTrackId]);
+
+  const localVideoActive = !isLocal || camOn || screenSharing;
   const effectiveVideoStream = useMemo(() => {
-    if (!stream || !showVideo) return null;
-    const liveVideoTracks = stream.getVideoTracks().filter((t) => t.readyState === 'live');
-    if (liveVideoTracks.length === 0) return null;
-    return isLocal ? stream : new MediaStream(liveVideoTracks);
-  }, [stream, videoTrackId, showVideo, isLocal]);
+    if (!liveVideoTrack || !localVideoActive) return null;
+    return new MediaStream([liveVideoTrack]);
+  }, [liveVideoTrack, localVideoActive]);
 
-  const shouldRenderVideo = Boolean(showVideo && effectiveVideoStream);
+  const mediaFlagsRef = useRef({ camOn, screenSharing });
+  mediaFlagsRef.current = { camOn, screenSharing };
 
+  // Khi camOn hoặc screenSharing chuyển về false -> chốt lại mốc frame hiện tại để không giữ khung hình đóng băng cũ,
+  // nhưng nếu đối phương thực sự đang truyền frame RTP mới (kể cả khi mediaState đến trễ) thì vẫn tự động bật hiển thị!
   useEffect(() => {
-    const el = videoRef.current;
-    if (!registerMediaEl || isLocal) return;
-    const regKey = `video:${tileKey}`;
-    registerMediaEl(regKey, el);
-    return () => {
-      registerMediaEl(regKey, null);
-    };
-  }, [tileKey, isLocal, shouldRenderVideo, registerMediaEl]);
+    baselineFrameCountRef.current = readDecodedVideoFrameCount(videoRef.current);
+    setHasFreshUnannouncedFrames(false);
+  }, [camOn, screenSharing, videoTrackId]);
 
   useEffect(() => {
     const el = videoRef.current;
     if (!el) return;
 
-    el.muted = isLocal;
-    el.volume = isLocal ? 0 : 1.0;
+    el.muted = true;
+    el.defaultMuted = true;
 
-    if (!shouldRenderVideo || !effectiveVideoStream) {
+    if (!effectiveVideoStream || !liveVideoTrack) {
       if (el.srcObject) el.srcObject = null;
+      setHasDecodedFrames(false);
+      setHasFreshUnannouncedFrames(false);
       return;
     }
 
     if (el.srcObject !== effectiveVideoStream) {
+      setHasDecodedFrames(false);
       el.srcObject = effectiveVideoStream;
     }
 
-    const attemptPlay = () => {
-      el.muted = isLocal;
-      el.volume = isLocal ? 0 : 1.0;
-      const playPromise = el.play();
-      if (playPromise && typeof playPromise.catch === 'function') {
-        playPromise.catch((err: unknown) => {
-          const errName = err instanceof Error ? err.name : '';
-          if (errName === 'NotAllowedError' && !isLocal) {
-            onAutoplayBlocked?.();
-          }
-        });
+    const syncDimensionsAndPlay = () => {
+      el.muted = true;
+      if (el.videoWidth > 0 && el.videoHeight > 0) {
+        setHasDecodedFrames(true);
+      }
+      if (el.paused) {
+        const p = el.play();
+        if (p && typeof p.catch === 'function') {
+          p.catch(() => {});
+        }
       }
     };
 
-    attemptPlay();
-    el.onloadedmetadata = attemptPlay;
-    el.oncanplay = attemptPlay;
+    syncDimensionsAndPlay();
+
+    const handleLoaded = () => syncDimensionsAndPlay();
+    const handleTrackUnmute = () => syncDimensionsAndPlay();
+    const handleTrackMute = () => {
+      const { camOn: curCam, screenSharing: curScreen } = mediaFlagsRef.current;
+      if (!isLocal && !curCam && !curScreen) {
+        setHasFreshUnannouncedFrames(false);
+      }
+    };
+
+    el.addEventListener('loadedmetadata', handleLoaded);
+    el.addEventListener('loadeddata', handleLoaded);
+    el.addEventListener('canplay', handleLoaded);
+    el.addEventListener('playing', handleLoaded);
+    el.addEventListener('resize', handleLoaded);
+    liveVideoTrack.addEventListener?.('unmute', handleTrackUnmute);
+    liveVideoTrack.addEventListener?.('mute', handleTrackMute);
+
+    const frameCheckTimer = setInterval(() => {
+      if (!videoRef.current) return;
+      const { camOn: curCam, screenSharing: curScreen } = mediaFlagsRef.current;
+      if (videoRef.current.videoWidth > 0 && videoRef.current.videoHeight > 0) {
+        setHasDecodedFrames(true);
+        if (!isLocal && !curCam && !curScreen && liveVideoTrack.readyState === 'live' && !liveVideoTrack.muted) {
+          const currentFrames = readDecodedVideoFrameCount(videoRef.current);
+          if (currentFrames - baselineFrameCountRef.current >= 4) {
+            setHasFreshUnannouncedFrames(true);
+          }
+        }
+      }
+      if (videoRef.current.paused && (curCam || curScreen || !liveVideoTrack.muted)) {
+        void videoRef.current.play().catch(() => {});
+      }
+    }, 250);
 
     return () => {
-      el.onloadedmetadata = null;
-      el.oncanplay = null;
+      clearInterval(frameCheckTimer);
+      el.removeEventListener('loadedmetadata', handleLoaded);
+      el.removeEventListener('loadeddata', handleLoaded);
+      el.removeEventListener('canplay', handleLoaded);
+      el.removeEventListener('playing', handleLoaded);
+      el.removeEventListener('resize', handleLoaded);
+      liveVideoTrack.removeEventListener?.('unmute', handleTrackUnmute);
+      liveVideoTrack.removeEventListener?.('mute', handleTrackMute);
     };
-  }, [effectiveVideoStream, videoTrackId, shouldRenderVideo, isLocal, playbackNonce, onAutoplayBlocked]);
+  }, [effectiveVideoStream, liveVideoTrack, isLocal, playbackNonce]);
 
+  const isVideoVisible = isLocal
+    ? Boolean((screenSharing || camOn) && effectiveVideoStream)
+    : Boolean(
+        effectiveVideoStream &&
+          hasDecodedFrames &&
+          (screenSharing || camOn || hasFreshUnannouncedFrames),
+      );
+
+  const showFallbackScreenImage = Boolean(
+    !isLocal && screenSharing && !isVideoVisible && fallbackScreenFrameUrl,
+  );
+
+  const isConnected = connectionState === 'connected' || connectionState === 'completed';
+  const isRecovering = !isLocal && !isConnected && showRecoveringBadge;
   const isConnecting =
-    !isLocal && (connectionState === 'new' || connectionState === 'checking');
-  const isRecovering =
-    !isLocal && (connectionState === 'disconnected' || connectionState === 'failed');
+    !isLocal &&
+    !isConnected &&
+    !isRecovering &&
+    (connectionState === 'new' ||
+      connectionState === 'checking' ||
+      connectionState === 'disconnected');
 
   return (
     <div
@@ -323,58 +415,99 @@ export function VideoTile({
       data-is-local={isLocal ? 'true' : 'false'}
       data-cam-on={camOn ? 'true' : 'false'}
       data-mic-on={micOn ? 'true' : 'false'}
+      data-screen-sharing={screenSharing ? 'true' : 'false'}
       className={`group relative flex h-full w-full min-w-0 items-center justify-center overflow-hidden rounded-2xl border bg-[#0F1B2E] transition-all duration-200 ${
         isSpeaking && micOn
           ? 'border-emerald-400 ring-2 ring-emerald-400/75 shadow-[0_0_24px_rgba(16,185,129,0.32)]'
-          : isPinned
-            ? 'border-blue-500/80 ring-1 ring-blue-500/40'
-            : 'border-slate-700/80'
+          : screenSharing
+            ? 'border-emerald-500/80 ring-1 ring-emerald-500/40'
+            : isPinned
+              ? 'border-blue-500/80 ring-1 ring-blue-500/40'
+              : 'border-slate-700/80'
       }`}
     >
-      {shouldRenderVideo ? (
-        <video
-          ref={videoRef}
-          autoPlay
-          playsInline
-          muted={isLocal}
-          data-live-video={isLocal ? 'local' : tileKey}
-          className={`h-full w-full bg-slate-950 ${
-            objectFit === 'contain' ? 'object-contain' : 'object-cover'
-          } ${mirror ? '-scale-x-100' : ''}`}
+      {/* Thẻ <video> LUÔN MOUNT CỐ ĐỊNH TRONG DOM — không bao giờ unmount để không mất luồng WebRTC */}
+      <video
+        ref={videoRef}
+        autoPlay
+        playsInline
+        muted
+        data-live-video={isLocal ? 'local' : tileKey}
+        data-video-active={isVideoVisible ? 'true' : 'false'}
+        className={`h-full w-full transition-opacity duration-150 ${
+          screenSharing ? 'bg-black object-contain' : objectFit === 'contain' ? 'bg-black object-contain' : 'bg-slate-950 object-cover'
+        } ${mirror ? '-scale-x-100' : ''} ${
+          isVideoVisible ? 'opacity-100' : 'pointer-events-none opacity-0'
+        }`}
+      />
+
+      {/* Tầng dự phòng khung hình JPEG khi người kia đang Trình chiếu mà WebRTC đang xuyên tường lửa */}
+      {showFallbackScreenImage && fallbackScreenFrameUrl && (
+        <img
+          src={fallbackScreenFrameUrl}
+          alt={`Màn hình trình chiếu của ${name}`}
+          data-live-screen-fallback={tileKey}
+          className="absolute inset-0 h-full w-full bg-black object-contain"
         />
-      ) : (
-        <div className="flex flex-col items-center justify-center gap-2.5 p-4 text-center select-none">
-          <div
-            className={`relative grid place-items-center rounded-full font-bold text-white shadow-lg transition-transform duration-150 ${
-              compact ? 'size-12 text-sm' : 'size-20 sm:size-24 text-xl sm:text-2xl'
-            } ${
-              role === 'teacher'
-                ? 'bg-gradient-to-br from-blue-600 to-indigo-700'
-                : 'bg-gradient-to-br from-slate-600 to-slate-800'
-            } ${isSpeaking && micOn ? 'ring-4 ring-emerald-400/70 scale-105' : 'ring-2 ring-white/15'}`}
-          >
-            {getInitials(name)}
-          </div>
-          {!compact && (
-            <div className="space-y-0.5">
-              <p className="text-sm font-semibold text-white truncate max-w-[220px]">{name}</p>
-              <p className="text-[11px] text-slate-400">
-                {camOn && !isLocal ? 'Đang tải hình ảnh camera...' : 'Camera đang tắt'}
-              </p>
-            </div>
+      )}
+
+      {/* Lớp phủ khi chưa có khung hình hiển thị — TUYỆT ĐỐI KHÔNG ĐÈ "Camera đang tắt" KHI screenSharing === true */}
+      {!isVideoVisible && !showFallbackScreenImage && (
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2.5 bg-[#0F1B2E] p-4 text-center select-none">
+          {screenSharing ? (
+            <>
+              <div className="grid size-14 sm:size-16 place-items-center rounded-2xl bg-emerald-500/15 text-emerald-400 ring-1 ring-emerald-400/30">
+                <LoaderCircle className="size-7 animate-spin" />
+              </div>
+              {!compact && (
+                <div className="space-y-0.5">
+                  <p className="text-sm font-semibold text-white truncate max-w-[240px]">
+                    {name} đang trình chiếu
+                  </p>
+                  <p className="text-[11px] text-emerald-300/90">
+                    Đang đồng bộ màn hình trình chiếu...
+                  </p>
+                </div>
+              )}
+            </>
+          ) : (
+            <>
+              <div
+                className={`relative grid place-items-center rounded-full font-bold text-white shadow-lg transition-transform duration-150 ${
+                  compact ? 'size-12 text-sm' : 'size-20 sm:size-24 text-xl sm:text-2xl'
+                } ${
+                  role === 'teacher'
+                    ? 'bg-gradient-to-br from-blue-600 to-indigo-700'
+                    : 'bg-gradient-to-br from-slate-600 to-slate-800'
+                } ${isSpeaking && micOn ? 'ring-4 ring-emerald-400/70 scale-105' : 'ring-2 ring-white/15'}`}
+              >
+                {getInitials(name)}
+              </div>
+              {!compact && (
+                <div className="space-y-0.5">
+                  <p className="text-sm font-semibold text-white truncate max-w-[220px]">{name}</p>
+                  <p className="text-[11px] text-slate-400">
+                    {camOn && !isLocal ? 'Đang tải hình ảnh camera...' : 'Camera đang tắt'}
+                  </p>
+                </div>
+              )}
+            </>
           )}
         </div>
       )}
 
       {/* Nhãn góc trên trái: vai trò + trạng thái trình chiếu / kết nối WebRTC */}
-      <div className="pointer-events-none absolute top-2.5 left-2.5 flex flex-wrap items-center gap-1.5 max-w-[calc(100%-3.5rem)]">
+      <div className="pointer-events-none absolute top-2.5 left-2.5 z-10 flex flex-wrap items-center gap-1.5 max-w-[calc(100%-3.5rem)]">
         {role === 'teacher' && (
           <span className="inline-flex items-center rounded-md bg-blue-600/90 px-2 py-0.5 text-[10px] font-bold tracking-wide text-white shadow-xs backdrop-blur-xs">
             GIẢNG VIÊN
           </span>
         )}
         {screenSharing && (
-          <span className="inline-flex items-center gap-1 rounded-md bg-emerald-600/90 px-2 py-0.5 text-[10px] font-bold text-white shadow-xs backdrop-blur-xs">
+          <span
+            data-testid={`badge-screen-sharing-${tileKey}`}
+            className="inline-flex items-center gap-1 rounded-md bg-emerald-600/95 px-2 py-0.5 text-[10px] font-bold text-white shadow-xs backdrop-blur-xs"
+          >
             <MonitorUp className="size-3" />
             <span>Đang trình chiếu</span>
           </span>
@@ -400,7 +533,7 @@ export function VideoTile({
           onClick={onTogglePin}
           title={isPinned ? 'Bỏ ghim khung hình' : 'Ghim lên màn hình chính'}
           aria-label={isPinned ? 'Bỏ ghim khung hình' : 'Ghim lên màn hình chính'}
-          className={`absolute top-2.5 right-2.5 grid size-8 place-items-center rounded-lg border text-white transition cursor-pointer backdrop-blur-xs ${
+          className={`absolute top-2.5 right-2.5 z-10 grid size-8 place-items-center rounded-lg border text-white transition cursor-pointer backdrop-blur-xs ${
             isPinned
               ? 'border-blue-400/70 bg-blue-600/90 opacity-100'
               : 'border-white/15 bg-slate-900/70 opacity-85 hover:opacity-100 hover:bg-slate-800/90'
@@ -411,7 +544,7 @@ export function VideoTile({
       )}
 
       {/* Thanh tên + chỉ báo Mic & sóng âm góc dưới trái */}
-      <div className="pointer-events-none absolute inset-x-2.5 bottom-2.5 flex items-center justify-between gap-2">
+      <div className="pointer-events-none absolute inset-x-2.5 bottom-2.5 z-10 flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 min-w-0 rounded-lg bg-slate-950/75 px-2.5 py-1 text-xs text-white backdrop-blur-xs border border-white/10">
           {micOn ? (
             <span className="inline-flex items-center gap-1 shrink-0">

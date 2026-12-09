@@ -802,6 +802,10 @@ export interface LiveClassParticipantEntity {
   last_heartbeat_at: string;
   duration_seconds: number;
   is_online: boolean;
+  cam_on?: boolean;
+  mic_on?: boolean;
+  screen_sharing?: boolean;
+  client_instance_id?: string | null;
 }
 
 export interface LiveClassMessageEntity {
@@ -815,6 +819,7 @@ export interface LiveClassMessageEntity {
 }
 
 export interface LiveClassSignalEntity {
+  seq_id?: number;
   id: string;
   session_id: string;
   from_user_id: string;
@@ -857,6 +862,10 @@ export const LiveClassParticipantSchema = new EntitySchema<LiveClassParticipantE
     last_heartbeat_at: { type: 'datetime2', transformer: isoDateTransformer },
     duration_seconds: { type: 'int', default: 0 },
     is_online: { type: 'bit', default: true },
+    cam_on: { type: 'bit', default: false },
+    mic_on: { type: 'bit', default: false },
+    screen_sharing: { type: 'bit', default: false },
+    client_instance_id: { type: 'nvarchar', length: 64, nullable: true },
   },
 });
 
@@ -878,6 +887,7 @@ export const LiveClassSignalSchema = new EntitySchema<LiveClassSignalEntity>({
   name: 'LiveClassSignal',
   tableName: 'live_class_signals',
   columns: {
+    seq_id: { type: 'bigint', insert: false, update: false, transformer: bigintTransformer },
     id: { type: 'uniqueidentifier', primary: true, generated: 'uuid', transformer: uuidTransformer },
     session_id: { type: 'uniqueidentifier', transformer: uuidTransformer },
     from_user_id: { type: 'nvarchar', length: 64 },

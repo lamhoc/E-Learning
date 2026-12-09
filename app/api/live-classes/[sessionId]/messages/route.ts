@@ -1,15 +1,16 @@
 import { NextResponse } from 'next/server';
-import { getCurrentUser } from '@/lib/auth-cache';
 import { getRepo } from '@/lib/db/data-source';
 import {
   LiveClassMessageSchema,
-  LiveClassSchema,
   ProfileSchema,
 } from '@/lib/db/entities';
 import {
-  canUserAccessLiveSession,
+  canUserAccessLiveSessionCached,
   ensureLiveClassTables,
-  getLiveClassMessages,
+  getCachedLiveClassMessages,
+  getCachedLiveSession,
+  getFastLiveSessionUser,
+  invalidateLiveMessagesCache,
   isValidUuid,
   normalizeUuid,
 } from '@/lib/live-classes/server';
@@ -23,7 +24,7 @@ type RouteContext = {
 };
 
 export async function GET(_request: Request, context: RouteContext) {
-  const { user, role, error } = await getCurrentUser();
+  const { user, role, error } = await getFastLiveSessionUser();
   if (error === 'Tài khoản đã bị khóa.') {
     return NextResponse.json({ error: 'Tài khoản của bạn hiện đang bị khóa.' }, { status: 403 });
   }
@@ -39,19 +40,18 @@ export async function GET(_request: Request, context: RouteContext) {
   try {
     await ensureLiveClassTables();
     const sid = normalizeUuid(sessionId);
-    const liveRepo = await getRepo(LiveClassSchema);
-    const session = await liveRepo.findOne({ where: { id: sid } });
+    const session = await getCachedLiveSession(sid);
 
     if (!session) {
       return NextResponse.json({ error: 'Không tìm thấy phòng học.' }, { status: 404 });
     }
 
-    const allowed = await canUserAccessLiveSession(session, user.id, role);
+    const allowed = await canUserAccessLiveSessionCached(session, user.id, role);
     if (!allowed) {
       return NextResponse.json({ error: 'Không có quyền xem tin nhắn phòng học này.' }, { status: 403 });
     }
 
-    const messages = await getLiveClassMessages(sid);
+    const messages = await getCachedLiveClassMessages(sid);
     return NextResponse.json({
       status: session.status,
       messages,
@@ -63,7 +63,7 @@ export async function GET(_request: Request, context: RouteContext) {
 }
 
 export async function POST(request: Request, context: RouteContext) {
-  const { user, role, error } = await getCurrentUser();
+  const { user, role, error } = await getFastLiveSessionUser();
   if (error === 'Tài khoản đã bị khóa.') {
     return NextResponse.json({ error: 'Tài khoản của bạn hiện đang bị khóa.' }, { status: 403 });
   }
@@ -100,18 +100,17 @@ export async function POST(request: Request, context: RouteContext) {
     const sid = normalizeUuid(sessionId);
     const uid = normalizeUuid(user.id);
 
-    const [liveRepo, msgRepo, profileRepo] = await Promise.all([
-      getRepo(LiveClassSchema),
+    const [msgRepo, profileRepo] = await Promise.all([
       getRepo(LiveClassMessageSchema),
       getRepo(ProfileSchema),
     ]);
 
-    const session = await liveRepo.findOne({ where: { id: sid } });
+    const session = await getCachedLiveSession(sid);
     if (!session) {
       return NextResponse.json({ error: 'Không tìm thấy phòng học.' }, { status: 404 });
     }
 
-    const allowed = await canUserAccessLiveSession(session, uid, role);
+    const allowed = await canUserAccessLiveSessionCached(session, uid, role);
     if (!allowed) {
       return NextResponse.json({ error: 'Bạn không có quyền nhắn tin trong phòng học này.' }, { status: 403 });
     }
@@ -137,6 +136,7 @@ export async function POST(request: Request, context: RouteContext) {
       content,
       created_at: new Date().toISOString(),
     });
+    invalidateLiveMessagesCache(sid);
 
     return NextResponse.json(
       {
