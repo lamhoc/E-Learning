@@ -53,7 +53,7 @@ const SubmissionChart = dynamic(
   () => import('@/components/teacher/submission-chart').then((mod) => mod.SubmissionChart),
   {
     loading: () => (
-      <div className="flex h-[250px] w-full items-center justify-center rounded-xl bg-slate-50/60 p-4">
+      <div className="flex h-[250px] w-full items-center justify-center rounded-xl bg-slate-50/60 dark:bg-slate-800/40 p-4">
         <Skeleton className="h-[210px] w-full rounded-xl" />
       </div>
     ),
@@ -67,11 +67,11 @@ function getExamStatus(status: TeacherExam['status']) {
     case 'published':
       return { label: 'Đã phát hành', className: 'border-primary/20 bg-primary/10 text-primary' };
     case 'closed':
-      return { label: 'Đã đóng', className: 'border-slate-200 bg-slate-100 text-slate-700' };
+      return { label: 'Đã đóng', className: 'border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200' };
     case 'archived':
-      return { label: 'Lưu trữ', className: 'border-amber-200 bg-amber-50 text-amber-800' };
+      return { label: 'Lưu trữ', className: 'border-amber-200 dark:border-amber-800/60 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300' };
     default:
-      return { label: 'Bản nháp', className: 'border-orange-200 bg-orange-50 text-orange-800' };
+      return { label: 'Bản nháp', className: 'border-orange-200 dark:border-orange-800/60 bg-orange-50 dark:bg-orange-950/40 text-orange-800 dark:text-orange-300' };
   }
 }
 
@@ -143,12 +143,12 @@ function MetricCard({
 
 function EmptyPanel({ title, description }: { title: string; description: string }) {
   return (
-    <div className="flex min-h-44 flex-col items-center justify-center rounded-xl border border-dashed border-slate-200 bg-slate-50 px-6 py-8 text-center">
-      <span className="grid size-10 place-items-center rounded-full bg-white text-slate-400 ring-1 ring-slate-200">
+    <div className="flex min-h-44 flex-col items-center justify-center rounded-xl border border-dashed border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/50 px-6 py-8 text-center">
+      <span className="grid size-10 place-items-center rounded-full bg-white dark:bg-slate-800 text-slate-400 dark:text-slate-300 ring-1 ring-slate-200 dark:ring-slate-700">
         <BookOpen aria-hidden="true" className="size-5" />
       </span>
-      <h3 className="mt-3 text-sm font-semibold text-slate-700">{title}</h3>
-      <p className="mt-1 max-w-sm text-sm leading-6 text-slate-400">{description}</p>
+      <h3 className="mt-3 text-sm font-semibold text-slate-700 dark:text-slate-100">{title}</h3>
+      <p className="mt-1 max-w-sm text-sm leading-6 text-slate-500 dark:text-slate-400">{description}</p>
       <Link
         href="/teacher/subjects"
         className={buttonVariants({ variant: 'outline', size: 'sm', className: 'mt-4' })}
@@ -348,7 +348,7 @@ async function TeacherDashboardDataContent() {
               className={buttonVariants({
                 variant: 'outline',
                 size: 'sm',
-                className: 'gap-1.5 border-amber-300 bg-white text-amber-900 hover:bg-amber-50',
+                className: 'gap-1.5 border-amber-300 dark:border-amber-700/70 bg-white dark:bg-amber-950/40 text-amber-900 dark:text-amber-200 hover:bg-amber-50 dark:hover:bg-amber-900/40',
               })}
             >
               <span>Xem toàn bộ danh sách</span>
@@ -404,14 +404,14 @@ async function TeacherDashboardDataContent() {
 
       {/* ── Onboarding nudge (khi chưa có lớp) ── */}
       {data.classCount === 0 && (
-        <div className="flex flex-col items-start sm:flex-row sm:items-center justify-between gap-4 rounded-2xl border border-emerald-100 bg-gradient-to-r from-emerald-50 to-teal-50 p-4 sm:p-5">
+        <div className="flex flex-col items-start sm:flex-row sm:items-center justify-between gap-4 rounded-2xl border border-emerald-100 dark:border-emerald-900/60 bg-gradient-to-r from-emerald-50 to-teal-50 dark:from-emerald-950/40 dark:to-teal-950/30 p-4 sm:p-5">
           <div className="flex items-center gap-3.5 min-w-0">
             <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-emerald-600 text-white">
               <Zap className="size-5" />
             </span>
             <div className="min-w-0">
-              <p className="font-semibold text-slate-800">Bắt đầu với lớp học đầu tiên</p>
-              <p className="mt-0.5 text-sm text-slate-500">
+              <p className="font-semibold text-slate-800 dark:text-slate-100">Bắt đầu với lớp học đầu tiên</p>
+              <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-300">
                 Chọn môn đã được quản trị viên phân công để tạo lớp.
               </p>
             </div>
@@ -420,7 +420,7 @@ async function TeacherDashboardDataContent() {
             href="/teacher/subjects"
             className={buttonVariants({
               variant: 'outline',
-              className: 'w-full sm:w-auto shrink-0 gap-2 border-emerald-200 bg-white hover:bg-emerald-50',
+              className: 'w-full sm:w-auto shrink-0 gap-2 border-emerald-200 dark:border-emerald-700/70 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 hover:bg-emerald-50 dark:hover:bg-slate-800',
             })}
           >
             Đi tới môn học <ArrowRight data-icon="inline-end" />

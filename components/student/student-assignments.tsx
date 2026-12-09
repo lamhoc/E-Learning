@@ -515,20 +515,20 @@ function StudentSubmissionForm({
               disabled={isPending}
               className="w-full flex flex-col items-center justify-center gap-1.5 border border-dashed border-slate-300 dark:border-slate-700 hover:border-primary bg-white dark:bg-slate-800/80 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-lg p-3 text-center transition cursor-pointer h-[80px]"
             >
-              <FileUp className="size-4 text-emerald-700" />
-              <p className="text-xs font-medium text-slate-700">
+              <FileUp className="size-4 text-emerald-700 dark:text-emerald-400" />
+              <p className="text-xs font-medium text-slate-700 dark:text-slate-200">
                 Chọn file bài làm (.zip, .pdf, .docx)
               </p>
             </button>
           ) : (
-            <div className="flex items-center justify-between p-2.5 rounded-lg border border-emerald-300 bg-white h-[80px]">
+            <div className="flex items-center justify-between p-2.5 rounded-lg border border-emerald-300 dark:border-emerald-700/60 bg-white dark:bg-slate-900/90 h-[80px]">
               <div className="flex items-center gap-2 min-w-0">
-                <FileCheck2 className="size-5 text-emerald-700 shrink-0" />
+                <FileCheck2 className="size-5 text-emerald-700 dark:text-emerald-400 shrink-0" />
                 <div className="min-w-0">
-                  <p className="text-xs font-bold text-slate-800 truncate">
+                  <p className="text-xs font-bold text-slate-800 dark:text-slate-100 truncate">
                     {selectedFile.name}
                   </p>
-                  <p className="text-[10px] text-slate-500">
+                  <p className="text-[10px] text-slate-500 dark:text-slate-400">
                     {(selectedFile.size / (1024 * 1024)).toFixed(2)} MB
                   </p>
                 </div>

@@ -53,13 +53,14 @@ type LiveClassRuntimeCaches = {
         sessionId: string;
         senderId: string;
         senderName: string;
-        senderRole: 'teacher' | 'student';
+        senderRole: 'teacher' | 'student' | 'system';
         content: string;
         createdAt: string;
       }>;
       exp: number;
     }
   >;
+  recentSystemEventMap: Map<string, number>;
   pendingSignalHintSet: Set<string>;
   lastSignalDbSweepMap: Map<string, number>;
 };
@@ -83,6 +84,7 @@ function getRuntimeCaches(): LiveClassRuntimeCaches {
       liveSessionMetaCache: new Map(),
       onlineParticipantsCache: new Map(),
       liveMessagesCache: new Map(),
+      recentSystemEventMap: new Map(),
       pendingSignalHintSet: new Set(),
       lastSignalDbSweepMap: new Map(),
     };
@@ -148,12 +150,27 @@ const LIVE_CLASS_DDL_STATEMENTS: string[] = [
        session_id UNIQUEIDENTIFIER NOT NULL,
        sender_id UNIQUEIDENTIFIER NOT NULL,
        sender_name NVARCHAR(255) NOT NULL,
-       sender_role NVARCHAR(20) NOT NULL CONSTRAINT CK_lcm_sender_role CHECK (sender_role IN (N'teacher', N'student')),
+       sender_role NVARCHAR(20) NOT NULL CONSTRAINT CK_lcm_sender_role CHECK (sender_role IN (N'teacher', N'student', N'system')),
        content NVARCHAR(MAX) NOT NULL,
        created_at DATETIME2 NOT NULL CONSTRAINT DF_lcm_created_at DEFAULT SYSUTCDATETIME(),
        CONSTRAINT FK_lcm_session FOREIGN KEY (session_id) REFERENCES dbo.live_classes(id) ON DELETE CASCADE,
        CONSTRAINT FK_lcm_sender FOREIGN KEY (sender_id) REFERENCES dbo.users(id) ON DELETE NO ACTION
      );
+   END;`,
+  `IF OBJECT_ID('dbo.live_class_messages', 'U') IS NOT NULL
+   BEGIN
+     IF EXISTS (
+       SELECT 1
+       FROM sys.check_constraints
+       WHERE parent_object_id = OBJECT_ID('dbo.live_class_messages')
+         AND name = 'CK_lcm_sender_role'
+         AND definition NOT LIKE '%system%'
+     )
+     BEGIN
+       ALTER TABLE dbo.live_class_messages DROP CONSTRAINT CK_lcm_sender_role;
+       ALTER TABLE dbo.live_class_messages
+         ADD CONSTRAINT CK_lcm_sender_role CHECK (sender_role IN (N'teacher', N'student', N'system'));
+     END
    END;`,
   `IF OBJECT_ID('dbo.live_class_signals', 'U') IS NULL
    BEGIN
@@ -294,6 +311,9 @@ export async function sweepStaleParticipants(sessionId: string, force = false): 
 
   if (staleToUpdate.length > 0) {
     await participantRepo.save(staleToUpdate);
+    for (const p of staleToUpdate) {
+      await appendLiveClassSystemMessage(sid, p.user_id, p.full_name, p.role, 'left');
+    }
   }
 }
 
@@ -802,6 +822,56 @@ export function shouldQuerySignalsForUser(sessionId: string, userId: string): bo
 
 export function invalidateLiveMessagesCache(sessionId: string): void {
   getRuntimeCaches().liveMessagesCache.delete(normalizeUuid(sessionId));
+}
+
+/**
+ * Ghi nhận tin nhắn hệ thống tự động vào khung chat lớp học (`[Họ tên] đã tham gia phòng học` / `đã rời phòng học`).
+ * Có bộ chống trùng lặp (5 giây cho cùng user + sự kiện) để tránh spam khi StrictMode double-mount hoặc F5 nhanh.
+ */
+export async function appendLiveClassSystemMessage(
+  sessionId: string,
+  actorUserId: string,
+  fullName: string,
+  actorRole: 'teacher' | 'student',
+  event: 'joined' | 'left',
+): Promise<void> {
+  try {
+    const sid = normalizeUuid(sessionId);
+    const uid = normalizeUuid(actorUserId);
+    const { recentSystemEventMap } = getRuntimeCaches();
+    const dedupKey = `${sid}:${uid}:${event}`;
+    const nowMs = Date.now();
+    const prevMs = recentSystemEventMap.get(dedupKey) ?? 0;
+    if (nowMs - prevMs < 5_000) {
+      return;
+    }
+    recentSystemEventMap.set(dedupKey, nowMs);
+    if (recentSystemEventMap.size > 500) {
+      for (const [k, ts] of recentSystemEventMap.entries()) {
+        if (nowMs - ts > 60_000) recentSystemEventMap.delete(k);
+      }
+    }
+
+    const cleanName = sanitizeVietnameseText(fullName) || 'Thành viên';
+    const actorLabel = actorRole === 'teacher' ? `Giảng viên ${cleanName}` : cleanName;
+    const content =
+      event === 'joined'
+        ? `${actorLabel} đã tham gia phòng học`
+        : `${actorLabel} đã rời phòng học`;
+
+    const msgRepo = await getRepo(LiveClassMessageSchema);
+    await msgRepo.save({
+      session_id: sid,
+      sender_id: uid,
+      sender_name: 'Hệ thống',
+      sender_role: 'system',
+      content,
+      created_at: new Date(nowMs).toISOString(),
+    });
+    invalidateLiveMessagesCache(sid);
+  } catch (err) {
+    console.error('[appendLiveClassSystemMessage] Non-fatal error:', err);
+  }
 }
 
 export async function getCachedLiveClassMessages(sessionId: string) {

@@ -174,11 +174,19 @@
     color: #64748B;
   }
 
+  .dark {
+    color-scheme: dark;
+  }
   .dark input,
   .dark textarea,
   .dark select {
     color: #F8FAFC !important;
     caret-color: #60A5FA;
+  }
+  .dark select option,
+  .dark select optgroup {
+    background-color: #111C2D;
+    color: #F8FAFC;
   }
   .dark input::placeholder,
   .dark textarea::placeholder {

@@ -4,6 +4,7 @@
 
 export type LiveClassStatus = 'live' | 'ended';
 export type LiveClassRole = 'teacher' | 'student';
+export type LiveClassMessageRole = LiveClassRole | 'system';
 export type LiveClassSignalType = 'offer' | 'answer' | 'ice' | 'media-state';
 
 export type LiveClassOptionItem = {
@@ -63,7 +64,7 @@ export type LiveClassChatMessage = {
   sessionId: string;
   senderId: string;
   senderName: string;
-  senderRole: LiveClassRole;
+  senderRole: LiveClassMessageRole;
   content: string;
   createdAt: string;
 };

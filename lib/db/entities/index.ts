@@ -813,7 +813,7 @@ export interface LiveClassMessageEntity {
   session_id: string;
   sender_id: string;
   sender_name: string;
-  sender_role: LiveClassRole;
+  sender_role: LiveClassRole | 'system';
   content: string;
   created_at: string;
 }

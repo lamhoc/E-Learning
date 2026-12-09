@@ -56,7 +56,7 @@ BEGIN
     session_id UNIQUEIDENTIFIER NOT NULL,
     sender_id UNIQUEIDENTIFIER NOT NULL,
     sender_name NVARCHAR(255) NOT NULL,
-    sender_role NVARCHAR(20) NOT NULL CONSTRAINT CK_lcm_sender_role CHECK (sender_role IN (N'teacher', N'student')),
+    sender_role NVARCHAR(20) NOT NULL CONSTRAINT CK_lcm_sender_role CHECK (sender_role IN (N'teacher', N'student', N'system')),
     content NVARCHAR(MAX) NOT NULL,
     created_at DATETIME2 NOT NULL CONSTRAINT DF_lcm_created_at DEFAULT SYSUTCDATETIME(),
     CONSTRAINT FK_lcm_session FOREIGN KEY (session_id) REFERENCES dbo.live_classes(id) ON DELETE CASCADE,
@@ -108,4 +108,22 @@ IF COL_LENGTH('dbo.live_class_signals', 'seq_id') IS NULL
   ALTER TABLE dbo.live_class_signals ADD seq_id BIGINT IDENTITY(1,1) NOT NULL;
 IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'idx_lcs_session_target_seq' AND object_id = OBJECT_ID('dbo.live_class_signals'))
   CREATE INDEX idx_lcs_session_target_seq ON dbo.live_class_signals(session_id, to_user_id, seq_id ASC);
+GO
+
+-- Phase 107 Idempotent Schema Upgrade (hỗ trợ tin nhắn hệ thống 'system' trong khung chat lớp học)
+IF OBJECT_ID('dbo.live_class_messages', 'U') IS NOT NULL
+BEGIN
+  IF EXISTS (
+    SELECT 1
+    FROM sys.check_constraints
+    WHERE parent_object_id = OBJECT_ID('dbo.live_class_messages')
+      AND name = 'CK_lcm_sender_role'
+      AND definition NOT LIKE '%system%'
+  )
+  BEGIN
+    ALTER TABLE dbo.live_class_messages DROP CONSTRAINT CK_lcm_sender_role;
+    ALTER TABLE dbo.live_class_messages
+      ADD CONSTRAINT CK_lcm_sender_role CHECK (sender_role IN (N'teacher', N'student', N'system'));
+  END
+END;
 GO

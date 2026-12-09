@@ -310,7 +310,7 @@ export function ChatComposer({
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
-        className={`relative rounded-2xl border transition-all shadow-2xs ${
+        className={`relative rounded-2xl border transition-[border-color,box-shadow] shadow-2xs ${
           isDragging
             ? 'border-2 border-dashed border-blue-500 bg-blue-50/70 dark:border-emerald-400 dark:bg-emerald-950/30'
             : `border-slate-300 dark:border-slate-700 bg-white dark:bg-[#111C2D] focus-within:ring-2 ${focusRingClass}`

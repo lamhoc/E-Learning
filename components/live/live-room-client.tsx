@@ -29,6 +29,8 @@ import {
   Settings2,
   ShieldAlert,
   SquareSplitHorizontal,
+  UserMinus,
+  UserPlus,
   Users,
   Video,
   VideoOff,
@@ -48,7 +50,7 @@ import {
   type LiveClassSummary,
   type LiveParticipantMediaState,
 } from '@/lib/live-classes/types';
-import { RemoteAudioPlayer, VideoTile } from './media-player';
+import { LiveMicVuMeter, RemoteAudioPlayer, VideoTile } from './media-player';
 
 type CurrentRoomUser = {
   id: string;
@@ -112,6 +114,8 @@ type PeerNetworkTelemetry = {
   videoRxBytes: number;
   videoFramesDecoded: number;
   videoKbps: number;
+  opusFecEnabled: boolean;
+  opusDtxDisabled: boolean;
 };
 
 /**
@@ -185,7 +189,58 @@ function buildAudioConstraints(deviceId?: string): MediaTrackConstraints {
     echoCancellation: true,
     noiseSuppression: true,
     autoGainControl: true,
+    channelCount: 1,
   };
+}
+
+/**
+ * Tối ưu dòng `a=fmtp` của codec Opus trong SDP:
+ * - Bật sửa lỗi mất gói trên đường truyền (`useinbandfec=1`).
+ * - Tắt DTX / Voice Gate quá gắt (`usedtx=0`) để micro PC/Laptop không bị cắt cụt đầu/cuối câu nói.
+ * - Giữ mức bitrate ổn định (`maxaveragebitrate=64000`).
+ */
+function optimizeOpusSdp(sdp: string | undefined): string {
+  if (!sdp) return '';
+  const lines = sdp.split('\r\n');
+  const opusPayloads: string[] = [];
+  for (const line of lines) {
+    const m = /^a=rtpmap:(\d+)\s+opus\/48000/i.exec(line);
+    if (m) opusPayloads.push(m[1]);
+  }
+  if (opusPayloads.length === 0) return sdp;
+
+  const updated = [...lines];
+  for (const pt of opusPayloads) {
+    const fmtpPrefix = `a=fmtp:${pt} `;
+    const fmtpIdx = updated.findIndex((l) => l.startsWith(fmtpPrefix));
+    if (fmtpIdx !== -1) {
+      let params = updated[fmtpIdx].slice(fmtpPrefix.length).trim();
+      if (/useinbandfec=\d+/i.test(params)) {
+        params = params.replace(/useinbandfec=\d+/gi, 'useinbandfec=1');
+      } else {
+        params = params ? `${params};useinbandfec=1` : 'useinbandfec=1';
+      }
+      if (/usedtx=\d+/i.test(params)) {
+        params = params.replace(/usedtx=\d+/gi, 'usedtx=0');
+      } else {
+        params = `${params};usedtx=0`;
+      }
+      if (!/maxaveragebitrate=\d+/i.test(params)) {
+        params = `${params};maxaveragebitrate=64000`;
+      }
+      updated[fmtpIdx] = `${fmtpPrefix}${params}`;
+    } else {
+      const rtpmapIdx = updated.findIndex((l) => l.startsWith(`a=rtpmap:${pt} `));
+      if (rtpmapIdx !== -1) {
+        updated.splice(
+          rtpmapIdx + 1,
+          0,
+          `a=fmtp:${pt} minptime=10;useinbandfec=1;usedtx=0;maxaveragebitrate=64000`,
+        );
+      }
+    }
+  }
+  return updated.join('\r\n');
 }
 
 function buildVideoConstraints(deviceId?: string): MediaTrackConstraints {
@@ -747,12 +802,18 @@ export function LiveRoomClient({
     }));
 
     if (liveAudioTracks.length > 0) {
-      const dedicatedAudio = new MediaStream(liveAudioTracks);
-      remoteAudioStreamMapRef.current.set(peerUserId, dedicatedAudio);
-      setRemoteAudioStreams((prev) => ({
-        ...prev,
-        [peerUserId]: dedicatedAudio,
-      }));
+      const primaryAudioTrack = liveAudioTracks[0];
+      const existingAudio = remoteAudioStreamMapRef.current.get(peerUserId);
+      const existingTrack = existingAudio?.getAudioTracks().find((t) => t.readyState === 'live');
+      // Chỉ tạo lại remoteAudioStream khi ID track thực sự thay đổi để không bao giờ reset <audio>.srcObject!
+      if (!existingAudio || existingTrack?.id !== primaryAudioTrack.id) {
+        const dedicatedAudio = new MediaStream(liveAudioTracks);
+        remoteAudioStreamMapRef.current.set(peerUserId, dedicatedAudio);
+        setRemoteAudioStreams((prev) => ({
+          ...prev,
+          [peerUserId]: dedicatedAudio,
+        }));
+      }
     } else {
       remoteAudioStreamMapRef.current.delete(peerUserId);
       setRemoteAudioStreams((prev) => {
@@ -845,7 +906,7 @@ export function LiveRoomClient({
     });
   }, []);
 
-  // ── Configure Sender Bitrate Safely (Higher Bitrate & Clarity for Screen Share) ──
+  // ── Configure Sender Bitrate Safely (Higher Bitrate & Clarity for Screen Share & Stable PC/Laptop Audio) ──
   const applyVideoSenderBitrate = useCallback(async (sender: RTCRtpSender, maxBitrate: number) => {
     if (typeof sender.getParameters !== 'function' || typeof sender.setParameters !== 'function') {
       return;
@@ -855,10 +916,28 @@ export function LiveRoomClient({
       if (!params.encodings || params.encodings.length === 0) {
         params.encodings = [{}];
       }
+      params.encodings[0].active = true;
       params.encodings[0].maxBitrate = maxBitrate;
       await sender.setParameters(params);
     } catch {
       // Ignore if browser rejects encoding parameter update prior to negotiation
+    }
+  }, []);
+
+  const applyAudioSenderParams = useCallback(async (sender: RTCRtpSender) => {
+    if (typeof sender.getParameters !== 'function' || typeof sender.setParameters !== 'function') {
+      return;
+    }
+    try {
+      const params = sender.getParameters();
+      if (!params.encodings || params.encodings.length === 0) {
+        params.encodings = [{}];
+      }
+      params.encodings[0].active = true;
+      params.encodings[0].maxBitrate = 64_000;
+      await sender.setParameters(params);
+    } catch {
+      // Ignore if browser rejects audio encoding parameter update prior to negotiation
     }
   }, []);
 
@@ -896,13 +975,15 @@ export function LiveRoomClient({
             transceiver.sender,
             screenSharingRef.current ? 1_800_000 : 950_000,
           );
+        } else if (kind === 'audio' && track) {
+          await applyAudioSenderParams(transceiver.sender);
         }
       };
 
       await syncKind('audio', activeAudio);
       await syncKind('video', activeVideo);
     },
-    [applyVideoSenderBitrate, getActiveLocalAudioTrack, getActiveLocalVideoTrack],
+    [applyAudioSenderParams, applyVideoSenderBitrate, getActiveLocalAudioTrack, getActiveLocalVideoTrack],
   );
 
   // ── Flush Queued ICE Candidates Once Remote Description Is Set ──
@@ -1262,10 +1343,15 @@ export function LiveRoomClient({
         );
         if (pc.signalingState !== 'stable' || hasCleanedUpRef.current) return;
 
+        const tunedOffer: RTCSessionDescriptionInit = {
+          type: offer.type,
+          sdp: optimizeOpusSdp(offer.sdp),
+        };
+
         entry.holdTrickle = true;
         const gather = armIceGatheringForSdp(pc, entry.forceRelay, 500);
         try {
-          await pc.setLocalDescription(offer);
+          await pc.setLocalDescription(tunedOffer);
           await gather.wait();
         } finally {
           gather.cancel();
@@ -1361,6 +1447,8 @@ export function LiveRoomClient({
 
             if (kind === 'video' && effectiveTrack && effectiveBitrate) {
               await applyVideoSenderBitrate(transceiver.sender, effectiveBitrate);
+            } else if (kind === 'audio' && effectiveTrack) {
+              await applyAudioSenderParams(transceiver.sender);
             }
 
             if (
@@ -1395,7 +1483,7 @@ export function LiveRoomClient({
 
       await runSync();
     },
-    [applyVideoSenderBitrate, getActiveLocalVideoTrack, sendOfferToPeer],
+    [applyAudioSenderParams, applyVideoSenderBitrate, getActiveLocalVideoTrack, sendOfferToPeer],
   );
 
   const syncAllOutgoingTracksToAllPeers = useCallback(async () => {
@@ -1434,6 +1522,8 @@ export function LiveRoomClient({
               transceiver.sender,
               screenSharingRef.current ? 1_800_000 : 950_000,
             );
+          } else if (kind === 'audio' && track) {
+            await applyAudioSenderParams(transceiver.sender);
           }
           if (
             track &&
@@ -1458,11 +1548,97 @@ export function LiveRoomClient({
       }
     }
   }, [
+    applyAudioSenderParams,
     applyVideoSenderBitrate,
     getActiveLocalAudioTrack,
     getActiveLocalVideoTrack,
     sendOfferToPeer,
   ]);
+
+  // ── Tự động khôi phục luồng Micro PC/Laptop khi track bị `ended` hoặc Windows đổi thiết bị mặc định ──
+  const isRecoveringMicRef = useRef(false);
+  const attachMicTrackLifecycleRef = useRef<(track: MediaStreamTrack) => void>(() => {});
+
+  const recoverLocalMicTrack = useCallback(async () => {
+    if (
+      hasCleanedUpRef.current ||
+      !micOnRef.current ||
+      isRecoveringMicRef.current ||
+      typeof navigator === 'undefined' ||
+      !navigator.mediaDevices?.getUserMedia
+    ) {
+      return;
+    }
+
+    isRecoveringMicRef.current = true;
+    try {
+      let audStream: MediaStream;
+      try {
+        audStream = await navigator.mediaDevices.getUserMedia({
+          audio: buildAudioConstraints(selectedAudioDeviceIdRef.current || undefined),
+        });
+      } catch {
+        audStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      }
+      if (hasCleanedUpRef.current || !micOnRef.current) {
+        audStream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+
+      const freshTrack = audStream.getAudioTracks()[0] ?? null;
+      if (!freshTrack) return;
+
+      freshTrack.enabled = true;
+      micStreamRef.current?.getTracks().forEach((t) => {
+        if (t.id !== freshTrack.id) {
+          t.onended = null;
+          try {
+            t.stop();
+          } catch {
+            // ignore
+          }
+        }
+      });
+      micStreamRef.current = new MediaStream([freshTrack]);
+      attachMicTrackLifecycleRef.current(freshTrack);
+      rebuildLocalDisplayStream();
+      await syncOutgoingTrackToAllPeers('audio', freshTrack);
+      void refreshMediaDevices();
+    } catch {
+      // Giữ nguyên trạng thái, người dùng có thể đổi Micro trong popup Thiết bị
+    } finally {
+      isRecoveringMicRef.current = false;
+    }
+  }, [rebuildLocalDisplayStream, refreshMediaDevices, syncOutgoingTrackToAllPeers]);
+
+  const attachMicTrackLifecycle = useCallback(
+    (track: MediaStreamTrack) => {
+      track.onended = () => {
+        if (micOnRef.current && !hasCleanedUpRef.current) {
+          void recoverLocalMicTrack();
+        }
+      };
+      track.onmute = () => {
+        rebuildLocalDisplayStream();
+      };
+      track.onunmute = () => {
+        if (micOnRef.current && !hasCleanedUpRef.current) {
+          rebuildLocalDisplayStream();
+          void syncOutgoingTrackToAllPeers(
+            'audio',
+            screenSharingRef.current && mixedAudioTrackRef.current?.readyState === 'live'
+              ? mixedAudioTrackRef.current
+              : track,
+          );
+        }
+      };
+    },
+    [rebuildLocalDisplayStream, recoverLocalMicTrack, syncOutgoingTrackToAllPeers],
+  );
+
+  useEffect(() => {
+    attachMicTrackLifecycleRef.current = attachMicTrackLifecycle;
+  }, [attachMicTrackLifecycle]);
 
   // ── Handle Incoming WebRTC Signal (Perfect Negotiation + F5 Instance Detection) ──
   const handleIncomingSignal = useCallback(
@@ -1546,14 +1722,20 @@ export function LiveRoomClient({
             }
           }
 
-          await pc.setRemoteDescription(new RTCSessionDescription(sdp));
+          await pc.setRemoteDescription(
+            new RTCSessionDescription({ type: sdp.type, sdp: optimizeOpusSdp(sdp.sdp) }),
+          );
           await ensureBidirectionalTransceivers(pc, false);
 
           const answer = await pc.createAnswer();
+          const tunedAnswer: RTCSessionDescriptionInit = {
+            type: answer.type,
+            sdp: optimizeOpusSdp(answer.sdp),
+          };
           entry.holdTrickle = true;
           const gather = armIceGatheringForSdp(pc, entry.forceRelay, 500);
           try {
-            await pc.setLocalDescription(answer);
+            await pc.setLocalDescription(tunedAnswer);
             // Xả ICE của phía kia ngay để kiểm tra kết nối song song trong lúc gom candidate của mình
             await flushPendingIce(fromUserId, pc);
             await gather.wait();
@@ -1601,7 +1783,9 @@ export function LiveRoomClient({
 
           try {
             entry.isSettingRemoteAnswerPending = true;
-            await pc.setRemoteDescription(new RTCSessionDescription(sdp));
+            await pc.setRemoteDescription(
+              new RTCSessionDescription({ type: sdp.type, sdp: optimizeOpusSdp(sdp.sdp) }),
+            );
             if (remoteInstanceId) {
               entry.remoteInstanceId = remoteInstanceId;
             }
@@ -1798,9 +1982,14 @@ export function LiveRoomClient({
           // Camera unavailable
         }
         try {
-          const audStream = await navigator.mediaDevices.getUserMedia({
-            audio: buildAudioConstraints(),
-          });
+          let audStream: MediaStream;
+          try {
+            audStream = await navigator.mediaDevices.getUserMedia({
+              audio: buildAudioConstraints(),
+            });
+          } catch {
+            audStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          }
           if (audStream.getAudioTracks().length > 0) {
             micStreamRef.current = audStream;
             acquiredMic = true;
@@ -1827,9 +2016,14 @@ export function LiveRoomClient({
       }
       if (wantAudio) {
         try {
-          const audStream = await navigator.mediaDevices.getUserMedia({
-            audio: buildAudioConstraints(),
-          });
+          let audStream: MediaStream;
+          try {
+            audStream = await navigator.mediaDevices.getUserMedia({
+              audio: buildAudioConstraints(),
+            });
+          } catch {
+            audStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          }
           if (audStream.getAudioTracks().length > 0) {
             micStreamRef.current = audStream;
             acquiredMic = true;
@@ -1840,6 +2034,11 @@ export function LiveRoomClient({
       }
     }
 
+    const acquiredMicTrack = micStreamRef.current?.getAudioTracks()[0] ?? null;
+    if (acquiredMicTrack) {
+      attachMicTrackLifecycle(acquiredMicTrack);
+    }
+
     camOnRef.current = acquiredCam;
     micOnRef.current = acquiredMic;
     setCamOn(acquiredCam);
@@ -1848,7 +2047,7 @@ export function LiveRoomClient({
     await refreshMediaDevices();
 
     return { cam: acquiredCam, mic: acquiredMic };
-  }, [rebuildLocalDisplayStream, refreshMediaDevices]);
+  }, [attachMicTrackLifecycle, rebuildLocalDisplayStream, refreshMediaDevices]);
 
   // ── Bootstrap Room: BẮT BUỘC await tải xong `GET /api/live-classes/ice-servers` (TURN Relay) TRƯỚC KHI mở RTCPeerConnection ──
   useEffect(() => {
@@ -1972,6 +2171,14 @@ export function LiveRoomClient({
 
     const handleDeviceChange = () => {
       void refreshMediaDevices();
+      if (micOnRef.current && !hasCleanedUpRef.current) {
+        const currentMic = micStreamRef.current
+          ?.getAudioTracks()
+          .find((t) => t.readyState === 'live');
+        if (!currentMic) {
+          void recoverLocalMicTrack();
+        }
+      }
     };
     navigator.mediaDevices?.addEventListener?.('devicechange', handleDeviceChange);
 
@@ -2024,6 +2231,7 @@ export function LiveRoomClient({
     createPeerEntry,
     initialSession.id,
     normalizedMyId,
+    recoverLocalMicTrack,
     refreshMediaDevices,
     sendOfferToPeer,
     stopAllHardwareAndPeers,
@@ -2293,6 +2501,9 @@ export function LiveRoomClient({
 
         const connected =
           pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed';
+        const localSdp = pc.localDescription?.sdp ?? '';
+        const opusFecEnabled = /useinbandfec=1/i.test(localSdp);
+        const opusDtxDisabled = /usedtx=0/i.test(localSdp);
 
         nextMap[peerId] = {
           peerId,
@@ -2312,6 +2523,8 @@ export function LiveRoomClient({
           videoRxBytes,
           videoFramesDecoded,
           videoKbps,
+          opusFecEnabled,
+          opusDtxDisabled,
         };
       } catch {
         // Ignore getStats error on closing peer
@@ -2366,7 +2579,7 @@ export function LiveRoomClient({
         for (const msg of incoming) {
           if (!knownMessageIdsRef.current.has(msg.id)) {
             knownMessageIdsRef.current.add(msg.id);
-            if (msg.senderId.toLowerCase() !== normalizedMyId) {
+            if (msg.senderRole !== 'system' && msg.senderId.toLowerCase() !== normalizedMyId) {
               newlyAddedFromOthers += 1;
             }
           }
@@ -2384,9 +2597,10 @@ export function LiveRoomClient({
       }
     };
 
+    void pollMessages();
     const timer = setInterval(() => {
       void pollMessages();
-    }, 3000);
+    }, 2000);
 
     return () => {
       active = false;
@@ -2519,6 +2733,7 @@ export function LiveRoomClient({
             return;
           }
           micStreamRef.current = new MediaStream([trackToUse]);
+          attachMicTrackLifecycle(trackToUse);
           await refreshMediaDevices();
         }
 
@@ -2540,6 +2755,7 @@ export function LiveRoomClient({
       setIsTogglingMic(false);
     }
   }, [
+    attachMicTrackLifecycle,
     broadcastMediaState,
     isTogglingMic,
     rebuildLocalDisplayStream,
@@ -2581,22 +2797,31 @@ export function LiveRoomClient({
       setSelectedAudioDeviceId(deviceId);
 
       try {
-        const newStream = await navigator.mediaDevices.getUserMedia({
-          audio: buildAudioConstraints(deviceId || undefined),
-        });
+        let newStream: MediaStream;
+        try {
+          newStream = await navigator.mediaDevices.getUserMedia({
+            audio: buildAudioConstraints(deviceId || undefined),
+          });
+        } catch {
+          newStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        }
         const newTrack = newStream.getAudioTracks()[0];
         if (!newTrack) return;
 
         newTrack.enabled = micOnRef.current;
-        micStreamRef.current?.getTracks().forEach((t) => t.stop());
+        micStreamRef.current?.getTracks().forEach((t) => {
+          t.onended = null;
+          t.stop();
+        });
         micStreamRef.current = new MediaStream([newTrack]);
+        attachMicTrackLifecycle(newTrack);
         rebuildLocalDisplayStream();
         await syncOutgoingTrackToAllPeers('audio', newTrack);
       } catch (err) {
         setMediaNotice(classifyMediaErrorMessage(err, 'Micro đã chọn'));
       }
     },
-    [rebuildLocalDisplayStream, syncOutgoingTrackToAllPeers],
+    [attachMicTrackLifecycle, rebuildLocalDisplayStream, syncOutgoingTrackToAllPeers],
   );
 
   // ── Unified Screen Share & Mobile Presentation Pipeline ──
@@ -2694,6 +2919,9 @@ export function LiveRoomClient({
           try {
             cleanupScreenAudioMix();
             const ctx = new AudioCtx();
+            if (ctx.state === 'suspended') {
+              await ctx.resume().catch(() => {});
+            }
             const dest = ctx.createMediaStreamDestination();
             ctx.createMediaStreamSource(new MediaStream([screenAudioTrack])).connect(dest);
             const liveMic = micStreamRef.current
@@ -2713,6 +2941,13 @@ export function LiveRoomClient({
           } catch {
             // Fallback giữ nguyên track mic hiện tại
           }
+        }
+      } else {
+        // Không có âm thanh tab -> gửi thẳng rawMicTrack gốc, KHÔNG ép chạy qua AudioContext
+        cleanupScreenAudioMix();
+        const rawMic = micStreamRef.current?.getAudioTracks().find((t) => t.readyState === 'live') ?? null;
+        if (rawMic) {
+          await syncOutgoingTrackToAllPeers('audio', rawMic);
         }
       }
 
@@ -3849,6 +4084,36 @@ export function LiveRoomClient({
                     </div>
                   ) : (
                     messages.map((msg) => {
+                      if (msg.senderRole === 'system') {
+                        const isLeftEvent = /rời phòng/i.test(msg.content);
+                        return (
+                          <div
+                            key={msg.id}
+                            data-testid="live-system-message"
+                            data-system-event={isLeftEvent ? 'left' : 'joined'}
+                            className="flex justify-center py-0.5"
+                          >
+                            <div
+                              className={`inline-flex max-w-[95%] items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-medium leading-snug ${
+                                isLeftEvent
+                                  ? 'border-amber-500/25 bg-amber-500/10 text-amber-200'
+                                  : 'border-emerald-500/25 bg-emerald-500/10 text-emerald-200'
+                              }`}
+                            >
+                              {isLeftEvent ? (
+                                <UserMinus className="size-3 shrink-0 text-amber-400" />
+                              ) : (
+                                <UserPlus className="size-3 shrink-0 text-emerald-400" />
+                              )}
+                              <span className="break-words">{msg.content}</span>
+                              <span className="shrink-0 text-[10px] opacity-70 tabular-nums">
+                                {formatTimeOnlyVi(msg.createdAt)}
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      }
+
                       const isMine = msg.senderId.toLowerCase() === normalizedMyId;
                       return (
                         <div
@@ -4016,7 +4281,7 @@ export function LiveRoomClient({
                 </select>
               </div>
 
-              <div className="space-y-1">
+              <div className="space-y-1.5">
                 <label htmlFor="live-mic-select" className="block font-semibold text-slate-300">
                   Micro
                 </label>
@@ -4036,6 +4301,11 @@ export function LiveRoomClient({
                     ))
                   )}
                 </select>
+                <LiveMicVuMeter
+                  stream={localDisplayStream}
+                  audioTrackId={localAudioTrackId}
+                  micOn={micOn}
+                />
               </div>
             </div>
 

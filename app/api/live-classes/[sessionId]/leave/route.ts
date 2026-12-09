@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getDataSource } from '@/lib/db/data-source';
 import {
+  appendLiveClassSystemMessage,
   clearSessionScreenFrame,
   clearUserTransientSignals,
   ensureLiveClassTables,
@@ -80,7 +81,7 @@ export async function POST(request: Request, context: RouteContext) {
          screen_sharing = 0,
          left_at = @0,
          last_heartbeat_at = @0
-       OUTPUT INSERTED.id
+       OUTPUT INSERTED.id, INSERTED.full_name, INSERTED.role
        WHERE session_id = @1
          AND user_id = @2
          AND is_online = 1
@@ -88,10 +89,18 @@ export async function POST(request: Request, context: RouteContext) {
       [nowDate, sid, uid, leavingInstanceId],
     )) as unknown;
 
-    const updatedRows = Array.isArray(updateResult)
+    type LeftParticipantRow = {
+      id: string;
+      full_name?: string;
+      role?: 'teacher' | 'student';
+    };
+
+    const updatedRows: LeftParticipantRow[] = Array.isArray(updateResult)
       ? Array.isArray(updateResult[0])
-        ? updateResult[0]
-        : updateResult.filter((r) => r && typeof r === 'object' && 'id' in r)
+        ? (updateResult[0] as LeftParticipantRow[])
+        : (updateResult as LeftParticipantRow[]).filter(
+            (r): r is LeftParticipantRow => Boolean(r && typeof r === 'object' && 'id' in r),
+          )
       : [];
 
     if (updatedRows.length === 0) {
@@ -101,6 +110,12 @@ export async function POST(request: Request, context: RouteContext) {
 
     clearSessionScreenFrame(sid, uid);
     invalidateOnlineParticipantsCache(sid);
+
+    // Phát sinh đúng 1 thông báo "đã rời phòng học" vào khung chat khi chuyển nguyên tử từ is_online = 1 -> 0
+    const leftRow = updatedRows[0];
+    const leftRole: 'teacher' | 'student' = leftRow.role === 'teacher' ? 'teacher' : 'student';
+    const leftName = leftRow.full_name || user.user_metadata?.full_name || user.email;
+    await appendLiveClassSystemMessage(sid, uid, leftName, leftRole, 'left');
 
     // Chỉ dọn tín hiệu WebRTC tạm khi thực sự là phiên hiện hành rời phòng
     await clearUserTransientSignals(sid, uid);

@@ -134,12 +134,18 @@ export function RemoteAudioPlayer({
   registerMediaEl,
 }: RemoteAudioPlayerProps) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const attachedTrackIdRef = useRef<string | null>(null);
+  const srcAssignCountRef = useRef<number>(0);
 
-  const resolvedAudioStream = useMemo(() => {
+  const liveAudioTrack = useMemo(() => {
     if (!audioStream) return null;
-    const liveTracks = audioStream.getAudioTracks().filter((t) => t.readyState === 'live');
-    if (liveTracks.length === 0) return null;
-    return new MediaStream(liveTracks);
+    if (audioTrackId) {
+      const exact = audioStream
+        .getAudioTracks()
+        .find((t) => t.id === audioTrackId && t.readyState === 'live');
+      if (exact) return exact;
+    }
+    return audioStream.getAudioTracks().find((t) => t.readyState === 'live') ?? null;
   }, [audioStream, audioTrackId]);
 
   useEffect(() => {
@@ -158,18 +164,26 @@ export function RemoteAudioPlayer({
     el.muted = false;
     el.volume = 1.0;
 
-    if (!resolvedAudioStream) {
-      if (el.srcObject) el.srcObject = null;
+    if (!liveAudioTrack) {
+      if (attachedTrackIdRef.current !== null) {
+        attachedTrackIdRef.current = null;
+        if (el.srcObject) el.srcObject = null;
+      }
       return;
     }
 
-    if (el.srcObject !== resolvedAudioStream) {
-      el.srcObject = resolvedAudioStream;
+    // TUYỆT ĐỐI chỉ gán lại `srcObject` khi ID track âm thanh thực sự thay đổi (chống ngắt tiếng mỗi chu kỳ polling/re-render!)
+    if (attachedTrackIdRef.current !== liveAudioTrack.id || !el.srcObject) {
+      attachedTrackIdRef.current = liveAudioTrack.id;
+      srcAssignCountRef.current += 1;
+      el.dataset.srcAssignCount = String(srcAssignCountRef.current);
+      el.srcObject = new MediaStream([liveAudioTrack]);
     }
 
     const attemptPlay = () => {
       el.muted = false;
       el.volume = 1.0;
+      if (!el.paused) return;
       const playPromise = el.play();
       if (playPromise && typeof playPromise.catch === 'function') {
         playPromise.catch((err: unknown) => {
@@ -185,16 +199,15 @@ export function RemoteAudioPlayer({
     el.onloadedmetadata = attemptPlay;
     el.oncanplay = attemptPlay;
 
-    const track = resolvedAudioStream.getAudioTracks()[0];
     const handleUnmute = () => attemptPlay();
-    track?.addEventListener?.('unmute', handleUnmute);
+    liveAudioTrack.addEventListener?.('unmute', handleUnmute);
 
     return () => {
       el.onloadedmetadata = null;
       el.oncanplay = null;
-      track?.removeEventListener?.('unmute', handleUnmute);
+      liveAudioTrack.removeEventListener?.('unmute', handleUnmute);
     };
-  }, [resolvedAudioStream, audioTrackId, playbackNonce, onAutoplayBlocked]);
+  }, [liveAudioTrack, playbackNonce, onAutoplayBlocked]);
 
   return (
     <audio
@@ -204,8 +217,78 @@ export function RemoteAudioPlayer({
       muted={false}
       aria-label={`Âm thanh của ${peerName}`}
       data-live-remote-audio={peerId}
+      data-src-assign-count="0"
       className="sr-only"
     />
+  );
+}
+
+type LiveMicVuMeterProps = {
+  stream: MediaStream | null;
+  audioTrackId: string | null;
+  micOn: boolean;
+};
+
+/**
+ * Thanh đo mức âm lượng Micro trực tiếp (Live VU Meter) trong popup Thiết bị,
+ * giúp người dùng PC/Laptop kiểm tra ngay micro đã chọn có thực sự thu tiếng hay không.
+ */
+export function LiveMicVuMeter({ stream, audioTrackId, micOn }: LiveMicVuMeterProps) {
+  const { level } = useAudioLevel(stream, audioTrackId, micOn);
+  const percent = micOn ? Math.min(100, Math.round(level * 100)) : 0;
+  const activeBars = micOn ? Math.round((percent / 100) * 12) : 0;
+
+  return (
+    <div
+      data-testid="live-mic-vu-meter"
+      data-audio-level={String(percent)}
+      className="rounded-lg border border-slate-800 bg-slate-950/75 px-2.5 py-2 space-y-1.5"
+    >
+      <div className="flex items-center justify-between gap-2 text-[11px]">
+        <span className="inline-flex items-center gap-1.5 font-medium text-slate-300">
+          {micOn ? (
+            <Mic className={`size-3.5 ${percent > 3 ? 'text-emerald-400' : 'text-slate-400'}`} />
+          ) : (
+            <MicOff className="size-3.5 text-rose-400" />
+          )}
+          <span>Kiểm tra âm lượng Micro</span>
+        </span>
+        <span
+          className={`text-[10px] font-semibold ${
+            !micOn
+              ? 'text-rose-300'
+              : percent > 3
+                ? 'text-emerald-300'
+                : 'text-slate-400'
+          }`}
+        >
+          {!micOn
+            ? 'Micro đang tắt'
+            : percent > 3
+              ? 'Đang thu tiếng tốt'
+              : 'Hãy nói thử để kiểm tra'}
+        </span>
+      </div>
+      <div className="grid grid-cols-12 gap-1 h-2 items-end" aria-hidden="true">
+        {Array.from({ length: 12 }).map((_, idx) => {
+          const lit = idx < activeBars;
+          const barColor =
+            idx >= 10
+              ? 'bg-rose-400'
+              : idx >= 7
+                ? 'bg-amber-400'
+                : 'bg-emerald-400';
+          return (
+            <span
+              key={idx}
+              className={`h-full rounded-xs transition-colors duration-75 ${
+                lit ? barColor : 'bg-slate-800'
+              }`}
+            />
+          );
+        })}
+      </div>
+    </div>
   );
 }
 

@@ -63,7 +63,7 @@ export function PasswordForm() {
   return (
     <form onSubmit={handleSubmit} className="space-y-5">
       <div>
-        <label htmlFor="new-password" className="mb-2 block text-sm font-medium text-[#34473d]">
+        <label htmlFor="new-password" className="mb-2 block text-sm font-medium text-slate-700 dark:text-slate-200">
           Mật khẩu mới
         </label>
         <input
@@ -74,12 +74,12 @@ export function PasswordForm() {
           required
           value={password}
           onChange={(event) => setPassword(event.target.value)}
-          className="w-full rounded-md border border-[#cbd7ce] bg-white px-3 py-2.5 text-sm outline-none focus:border-[#648675] focus:ring-2 focus:ring-[#648675]/15"
+          className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2.5 text-sm text-slate-900 dark:text-white outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
           placeholder="Ít nhất 12 ký tự"
         />
       </div>
       <div>
-        <label htmlFor="confirm-password" className="mb-2 block text-sm font-medium text-[#34473d]">
+        <label htmlFor="confirm-password" className="mb-2 block text-sm font-medium text-slate-700 dark:text-slate-200">
           Nhập lại mật khẩu
         </label>
         <input
@@ -90,13 +90,13 @@ export function PasswordForm() {
           required
           value={confirmation}
           onChange={(event) => setConfirmation(event.target.value)}
-          className="w-full rounded-md border border-[#cbd7ce] bg-white px-3 py-2.5 text-sm outline-none focus:border-[#648675] focus:ring-2 focus:ring-[#648675]/15"
+          className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2.5 text-sm text-slate-900 dark:text-white outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
           placeholder="Nhập lại mật khẩu mới"
         />
       </div>
 
       {errorMessage && (
-        <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
+        <p role="alert" className="rounded-lg border border-red-200 dark:border-red-800/70 bg-red-50 dark:bg-red-950/50 px-3 py-2 text-sm text-red-800 dark:text-red-200">
           {errorMessage}
         </p>
       )}
@@ -104,7 +104,7 @@ export function PasswordForm() {
       <button
         type="submit"
         disabled={pending}
-        className="w-full rounded-md bg-[#285845] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#1f4837] disabled:cursor-wait disabled:opacity-60"
+        className="w-full rounded-lg bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90 disabled:cursor-wait disabled:opacity-60"
       >
         {pending ? 'Đang lưu...' : 'Lưu mật khẩu và mở dashboard'}
       </button>

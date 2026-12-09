@@ -8,7 +8,7 @@ export default function TeacherSubjectsLoading() {
 
       <div className="min-w-0">
         {/* Topbar skeleton */}
-        <header className="sticky top-0 z-20 border-b border-[#e2e8e2] bg-[#f8faf8]/95 px-5 py-3 backdrop-blur sm:px-8 lg:px-10">
+        <header className="hidden lg:block sticky top-0 z-20 border-b border-border bg-card/90 dark:bg-[#0B1628]/95 px-5 py-3 backdrop-blur sm:px-8 lg:px-10">
           <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-4">
             <Skeleton className="hidden h-4 w-32 rounded sm:block" />
             <div className="flex items-center gap-3">
@@ -34,7 +34,7 @@ export default function TeacherSubjectsLoading() {
           {/* Quick Metrics Bar skeleton */}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             {Array.from({ length: 3 }).map((_, i) => (
-              <div key={i} className="flex items-center gap-4 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs">
+              <div key={i} className="flex items-center gap-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#111C2D] p-5 shadow-xs">
                 <Skeleton className="size-11 rounded-xl" />
                 <div className="space-y-2">
                   <Skeleton className="h-3 w-24 rounded" />
@@ -47,7 +47,7 @@ export default function TeacherSubjectsLoading() {
           {/* Subject Cards Grid skeleton */}
           <div className="grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-3">
             {Array.from({ length: 6 }).map((_, i) => (
-              <div key={i} className="flex flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-6 shadow-xs space-y-4">
+              <div key={i} className="flex flex-col justify-between rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#111C2D] p-6 shadow-xs space-y-4">
                 <div className="space-y-3">
                   <div className="flex justify-between">
                     <Skeleton className="h-5 w-14 rounded-full" />
@@ -57,7 +57,7 @@ export default function TeacherSubjectsLoading() {
                   <Skeleton className="h-10 w-full rounded" />
                 </div>
 
-                <div className="rounded-xl bg-slate-50 p-3 border border-slate-100">
+                <div className="rounded-xl bg-slate-50 dark:bg-slate-800/70 p-3 border border-slate-100 dark:border-slate-700/60">
                   <div className="grid grid-cols-3 gap-2">
                     <Skeleton className="h-8 w-full rounded" />
                     <Skeleton className="h-8 w-full rounded" />
@@ -65,7 +65,7 @@ export default function TeacherSubjectsLoading() {
                   </div>
                 </div>
 
-                <div className="space-y-2 pt-2 border-t border-slate-100">
+                <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800">
                   <Skeleton className="h-8 w-full rounded-lg" />
                   <Skeleton className="h-7 w-full rounded-lg" />
                 </div>

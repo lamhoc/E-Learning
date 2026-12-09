@@ -5,6 +5,7 @@ import {
   ProfileSchema,
 } from '@/lib/db/entities';
 import {
+  appendLiveClassSystemMessage,
   canUserAccessLiveSessionCached,
   clearUserTransientSignals,
   ensureLiveClassTables,
@@ -79,6 +80,7 @@ export async function POST(request: Request, context: RouteContext) {
 
     const participantRepo = await getRepo(LiveClassParticipantSchema);
     const existingParticipant = await participantRepo.findOne({ where: { session_id: sid, user_id: uid } });
+    const wasOnline = Boolean(existingParticipant?.is_online);
 
     let studentCode: string | null = existingParticipant?.student_code ?? null;
     let profileFullName: string | null = existingParticipant?.full_name ?? null;
@@ -157,6 +159,11 @@ export async function POST(request: Request, context: RouteContext) {
 
     markParticipantHeartbeatWritten(sid, uid);
     invalidateOnlineParticipantsCache(sid);
+
+    // Chỉ phát sinh 1 thông báo hệ thống vào khung chat khi thực sự chuyển trạng thái từ chưa online -> online
+    if (!wasOnline) {
+      await appendLiveClassSystemMessage(sid, uid, fullName, role, 'joined');
+    }
 
     const allParticipants = await participantRepo.find({
       where: { session_id: sid },

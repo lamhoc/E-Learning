@@ -38,7 +38,7 @@ export default function TeacherAiTutorLoading() {
             </div>
           </div>
 
-          <footer className="shrink-0 border-t border-[#e2e8e2] bg-white px-4 py-4 sm:px-6">
+          <footer className="shrink-0 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0B1628] px-4 py-4 sm:px-6">
             <div className="mx-auto max-w-3xl">
               <Skeleton className="h-14 w-full rounded-2xl" />
             </div>
